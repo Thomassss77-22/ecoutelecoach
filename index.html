@@ -1294,7 +1294,7 @@ function runLib(){
   const rp=d=>{const k=runRaceKmh(d);return k?fmtPace(k)+" ("+kmhFr(k)+" km/h)":"allure visée : renseigne ta VMA ou un record dans Réglages";};
   const PH=["base","construction","specifique","competition"];
   return [
-    {id:"C3",nom:"Sortie longue",cat:"c_long",sport:"course",key:true,phases:PHASES,dS:60,dL:150,
+    {id:"C3",nom:"Sortie longue",cat:"c_long",sport:"course",key:false,long:true,phases:PHASES,dS:60,dL:150,
       obj:"Endurance spécifique, économie de course et tolérance des tissus à la durée. La plus importante des séances pour le semi et le marathon.",int:"Endurance fondamentale : FC "+hrr(65,78)+" · "+pv(62,75)+" · RPE 2-3",
       court:"60-80 min en endurance fondamentale, terrain varié.",long:"1 h 30 à 2 h 30 selon l’objectif (10 km : 75-90 min ; semi : 90-120 min ; marathon : jusqu’à 2 h 30, au-delà le gain est faible et le risque de blessure monte). Jamais plus de 10 % au-delà de ta plus longue sortie des 30 derniers jours (Frandsen 2025). Pour le marathon : glucides à l’allure prévue en course, pour entraîner l’intestin."},
     {id:"C4",nom:"Sortie longue avec allure marathon",cat:"c_spec",sport:"course",key:true,phases:["specifique"],dS:90,dL:150,
@@ -1527,7 +1527,7 @@ const memoFp=()=>TODAY+"|"+S.sessions.length+"|"+S.sessions.reduce((a,x)=>a+(+x.
 const SUN_MEMO=new Map(); let sunFp="";
 function prevSun(mon){ const fp=memoFp(); if(fp!==sunFp){SUN_MEMO.clear();sunFp=fp;} if(SUN_MEMO.has(mon)) return SUN_MEMO.get(mon);
   const sun=addDays(mon,-1); let h=false, g=false;
-  if(sun<TODAY){ const L=S.sessions.filter(x=>x.date===sun); h=L.some(x=>(+x.dur||0)>=180||isKeyLog(x)); g=L.some(x=>(LIB[x.id]||{}).sport==="muscu"&&!(LIB[x.id]||{}).up); }
+  if(sun<TODAY){ const L=S.sessions.filter(x=>x.date===sun); h=L.some(x=>(+x.dur||0)>=180||isKeyLog(x)||(x.id==="C3"&&(+x.dur||0)>=90)); g=L.some(x=>(LIB[x.id]||{}).sport==="muscu"&&!(LIB[x.id]||{}).up); }
   else { const d=buildWeek(addDays(mon,-7)).days[6], L=LIB[d.main.id]||{}; h=!!(L.key||d.main.id==="RACE"||["E4","E5","D1","C4","C15"].includes(d.main.id)||(d.main.id==="C3"&&d.dur>=90)||d.dur>=180); g=!!(d.gym||(L.sport==="muscu"&&!L.up)); }
   const o={h,g}; SUN_MEMO.set(mon,o); return o; }
 const prevSunHard=mon=>prevSun(mon).h, prevSunGym=mon=>prevSun(mon).g;
@@ -1639,10 +1639,12 @@ function buildWeek(mon,availOverride,opt={}){
   const free=d=>!d.main&&d.avail>0;
   const vmaDue=!opt.phase&&!shock&&vmaTestWeek()===mon&&!P_.some(d=>(d.done||[]).some(x=>x.id==="C13"))&&!PN.some(d=>d.pinned&&d.main&&d.main.id==="C13");
   // pas de séance clé le lendemain d'une sortie longue (glycogène et jambes encore entamés), y compris le lundi après la sortie longue du dimanche précédent
-  const isLongD=d=>d&&d.main&&(["E4","E5","D1","C4","C15"].includes(d.main.id)||(d.main.id==="C3"&&d.dur>=90)||(d.past&&(d.done||[]).some(x=>(+x.dur||0)>=180)));
+  const isLongD=d=>d&&d.main&&(["E4","E5","D1","C4","C15"].includes(d.main.id)||(d.main.id==="C3"&&d.dur>=90)||(d.past&&(d.done||[]).some(x=>(+x.dur||0)>=180||(["C3","C4","C15"].includes(x.id)&&(+x.dur||0)>=60))));
+  // sortie longue de course prévue le lendemain : pas de séance clé la veille (elle comptait comme séance clé avant, ce qui bloquait déjà ce jour)
+  const lrNext=i=>i<6&&days[i+1]&&!days[i+1].past&&days[i+1].main&&days[i+1].main.id==="C3";
   // récupération après une course : pas d'intensité le lendemain d'une course vélo, ni pendant 2 jours (10 km), 5 jours (semi) ou 14 jours (marathon, trail long) après une course à pied
   const recov=i=>{ const dt=addDays(mon,i); return races.some(r=>r.date<dt&&r.prio!=="C"&&diff(r.date,dt)<=(raceSport(r)==="course"?((+r.dist||0)>=30?14:(+r.dist||0)>=15?5:2):1)); };
-  const nbOk=i=>shock||(!recov(i)&&[i-1,i+1].every(j=>j<0||j>6||!isKey(days[j]))&&!(i>0&&isLongD(days[i-1]))&&!(i===0&&!opt.phase&&prevSunHard(mon)));
+  const nbOk=i=>shock||(!recov(i)&&[i-1,i+1].every(j=>j<0||j>6||!isKey(days[j]))&&!(i>0&&isLongD(days[i-1]))&&!lrNext(i)&&!(i===0&&!opt.phase&&prevSunHard(mon)));
   const nextKey=i=>i<6&&isKey(days[i+1]);
   const usedCats=[];
   // sortie longue de course (semaine course) : le week-end de préférence ; en spécifique marathon, une semaine sur deux avec blocs à l'allure marathon (compte comme séance clé)
@@ -2199,7 +2201,7 @@ function decideToday(ci){
   const weekLogs=S.sessions.filter(s=>s.date>=mon&&s.date<TODAY);
   const weekMin=weekLogs.reduce((a,s)=>a+(+s.dur||0),0);
   const keysDone=weekLogs.filter(isKeyLog).length;
-  const keyYest=sessionsOn(addDays(TODAY,-1)).some(isKeyLog);
+  const keyYest=sessionsOn(addDays(TODAY,-1)).some(x=>isKeyLog(x)||(x.id==="C3"&&(+x.dur||0)>=90));
   const raceToday=st.races.find(r=>r.date===TODAY), raceTom=st.races.find(r=>r.date===addDays(TODAY,1));
   const tomorrowKey=idx<6&&plan.days[idx+1]&&(plan.days[idx+1].main.id==="RACE"||(LIB[plan.days[idx+1].main.id]||{}).key);
   limits.push("Volume restant cette semaine : "+fmtMin(Math.max(0,plan.cap-weekMin-sessionsOn(TODAY).reduce((a,s)=>a+(+s.dur||0),0)))+" sur "+fmtMin(plan.cap)+".");
@@ -2445,7 +2447,7 @@ function evalFree(id,dur,ci,r){
   if(R.lvl==="bad"){ if(hard){up("bad");lines.push("Feu rouge et séance intense : tu risques une séance ratée (puissance en baisse) et plusieurs jours de fatigue en plus. Si tu tiens à rouler : Z1-Z2 seulement.");}
     else {up("warn");lines.push("Feu rouge : OK pour rouler, mais en Z1-Z2 (RPE 2-3), "+fmtMin(Math.min(dur,90))+" au plus.");} }
   else if(R.lvl==="warn"&&hard){up("warn");lines.push("Feu orange : version courte, une répétition de moins, arrête si la puissance baisse de plus de 5 % sur 2 répétitions.");}
-  const keyYest=sessionsOn(addDays(TODAY,-1)).some(isKeyLog);
+  const keyYest=sessionsOn(addDays(TODAY,-1)).some(x=>isKeyLog(x)||(x.id==="C3"&&(+x.dur||0)>=90));
   if(hard&&keyYest){up("warn");lines.push("Séance clé hier : moins de 48 h d’écart, la qualité des deux séances en pâtit.");}
   const rs=st.races.find(x=>x.date>TODAY&&diff(TODAY,x.date)<=2&&x.prio!=="C");
   if(rs&&(hard||dur>90)){up("warn");lines.push("Course "+rs.prio+" dans "+diff(TODAY,rs.date)+" jour(s) : une grosse séance aujourd’hui entame ta fraîcheur.");}
