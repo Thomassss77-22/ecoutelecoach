@@ -138,7 +138,7 @@ td.num{text-align:right}
 .tag.key{background:var(--bad-soft);color:var(--bad);border-color:transparent}
 .spill{display:inline-flex;align-items:center;gap:5px;font:700 11.5px/1.5 var(--font-body);letter-spacing:.01em;padding:1px 9px 1px 7px;border-radius:999px;margin-right:8px;vertical-align:.12em;white-space:nowrap}
 .spill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
-.sp-velo{--sp:var(--v4-1,#2a78d6)}.sp-course{--sp:var(--v4-2,#eb6834)}.sp-muscu{--sp:var(--v4-3,#1baf7a)}
+.sp-velo{--sp:var(--v4-1,#2a78d6)}.sp-course{--sp:var(--v4-2,#eb6834)}.sp-muscu{--sp:var(--v4-3,#1baf7a)}.sp-autre{--sp:var(--v4-4,#8a5cd6)}
 .spill.sp-velo,.spill.sp-course,.spill.sp-muscu{color:color-mix(in srgb,var(--sp) 72%,var(--ink));background:color-mix(in srgb,var(--sp) 14%,transparent)}
 #weekTable tr.has-sub>td{border-bottom:0}
 #weekTable tr.subrow>td{padding-top:2px}
@@ -848,7 +848,7 @@ section.view.on{animation:v2in .55s var(--ease)}
         </div>
       </div>
       <div class="card">
-        <div class="row" style="justify-content:space-between;align-items:baseline"><h2>Mes sorties</h2><div class="filter" id="sessFilter" role="group" aria-label="Filtrer par sport"><button type="button" data-f="all" aria-pressed="true">Tout</button><button type="button" data-f="velo" aria-pressed="false">Vélo</button><button type="button" data-f="course" aria-pressed="false">Course</button><button type="button" data-f="muscu" aria-pressed="false">Muscu</button></div></div>
+        <div class="row" style="justify-content:space-between;align-items:baseline"><h2>Mes sorties</h2><div class="filter" id="sessFilter" role="group" aria-label="Filtrer par sport"><button type="button" data-f="all" aria-pressed="true">Tout</button><button type="button" data-f="velo" aria-pressed="false">Vélo</button><button type="button" data-f="course" aria-pressed="false">Course</button><button type="button" data-f="muscu" aria-pressed="false">Muscu</button><button type="button" data-f="autre" aria-pressed="false">Autres</button></div></div>
         <div id="histTable"></div>
       </div>
     </div>
@@ -1142,6 +1142,9 @@ const phFocus=ph=>sportProfile()==="course"&&PH_RUN_FOCUS[ph]?PH_RUN_FOCUS[ph]:P
 const CAT={tempo:["T1"],seuil:["S1","S3","S2"],vo2:["V1","V5","V4"],court:["V2","V3"],anaerobie:["A1","A2"],durabilite:["D1"],sprint:["SP2"]};
 const CATL={recup:"Récupération",endurance:"Endurance",long:"Sortie longue",tempo:"Tempo",seuil:"Seuil",vo2:"PMA / VO2max",court:"Intervalles courts",anaerobie:"Anaérobie répétée",durabilite:"Durabilité",sprint:"Sprint",course:"Footing",c_long:"Sortie longue course",c_seuil:"Seuil course",c_vma:"VMA",c_spec:"Allure spécifique",c_cotes:"Côtes",c_test:"Test course",s10:"Allure 10 km",ssemi:"Allure semi-marathon",muscu:"Musculation",course_prep:"Avant course",test:"Test",repos:"Repos"};
 let LIB={};
+// autres sports (saisie et import) : identifiant, nom, codes « sport » des fichiers .fit Garmin
+const AUTRES=[["XT","Tennis",[8]],["XP","Padel, badminton, squash",[64,26]],["XN","Natation",[5]],["XF","Sport collectif (foot, basket, rugby…)",[6,7,9,23,24]],["XW","Marche, randonnée",[11,16,17]],["XS","Ski, snowboard",[12,13,14,37]],["XR","Aviron, kayak, paddle",[15,19,41,43]],["XE","Escalade",[31]],["XB","Sport de combat, boxe",[47]],["XY","Yoga, mobilité",[]],["XA","Autre sport",[]]];
+const autreFit=sp=>{ const a=AUTRES.find(x=>x[2].includes(sp)); return a?a[0]:null; };
 // allure de course pour une distance (km/h) : record (Riegel) en priorité, sinon repère en % de VMA
 // allure de course en % de VMA selon le niveau (fraction de VO2max tenue : environ 86 % au 10 km, 81 % au semi, 74 % au marathon en moyenne, plus haut chez les entraînés)
 const RUN_PVL={amateur:{5:93,10:87,21.0975:81,42.195:75},elite:{5:95,10:90,21.0975:84,42.195:78},pro:{5:96,10:91,21.0975:86,42.195:80}};
@@ -1332,13 +1335,15 @@ function runLib(){
       court:"20 min d’échauffement avec 3 accélérations, 6 min à fond sur piste ou terrain plat, 15 min de retour. Reporte la VMA dans Réglages.",long:"Même contenu."},
     {id:"C14",nom:"Test FC seuil course 30 min",cat:"c_test",sport:"course",key:true,phases:["base","construction","specifique"],dS:55,dL:55,
       obj:"Mesurer ta FC au seuil en course, plus haute qu’à vélo.",int:"30 min au maximum que tu peux tenir de façon régulière · RPE 9",
-      court:"15 min d’échauffement, 30 min à fond sur terrain plat. Appuie sur Tour à 10 min : la FC moyenne des 20 dernières minutes est ta FC seuil. Reporte-la dans Réglages.",long:"Même contenu."}
+      court:"15 min d’échauffement, 30 min à fond sur terrain plat. Appuie sur Tour à 10 min : la FC moyenne des 20 dernières minutes est ta FC seuil. Reporte-la dans Réglages.",long:"Même contenu."},
+    // autres sports : à saisir quand tu les fais, jamais proposés par le plan ; ils comptent dans la charge (durée × RPE)
+    ...AUTRES.map(([id,nom])=>({id,nom,cat:"autre",sport:"autre",key:false,phases:[],dS:30,dL:120,obj:"Activité hors plan, prise en compte dans ta charge et ta fatigue.",int:"Selon ta séance · note le RPE",court:"—",long:"—"}))
   ];
 }
 
 /* ---------- phase et cycles ---------- */
-const sico=id=>{const sp=(LIB[id]||{}).sport; return sp==="velo"?'<i class="spm" style="background:var(--v4-1,#2a78d6)"></i>':sp==="course"?'<i class="spm" style="background:var(--v4-2,#eb6834)"></i>':sp==="muscu"?'<i class="spm" style="background:var(--v4-3,#1baf7a)"></i>':"";};
-const SPL={velo:"Vélo",course:"Course",muscu:"Muscu"};
+const sico=id=>{const sp=(LIB[id]||{}).sport; return sp==="velo"?'<i class="spm" style="background:var(--v4-1,#2a78d6)"></i>':sp==="course"?'<i class="spm" style="background:var(--v4-2,#eb6834)"></i>':sp==="muscu"?'<i class="spm" style="background:var(--v4-3,#1baf7a)"></i>':sp==="autre"?'<i class="spm" style="background:var(--v4-4,#8a5cd6)"></i>':"";};
+const SPL={velo:"Vélo",course:"Course",muscu:"Muscu",autre:"Autre sport"};
 const dispName=id=>{ const L=LIB[id]||{}; const n=L.nom||id; return L.sport==="muscu"?n.replace(/^Musculation : /,"").replace(/^./,c=>c.toUpperCase()):n; };
 const sportPill=id=>{ const sp=(LIB[id]||{}).sport; return SPL[sp]?`<span class="spill sp-${sp}">${SPL[sp]}</span>`:""; };
 // exercices d'une séance de musculation, en étiquettes « séries × exercice »
@@ -1348,7 +1353,7 @@ function gymChips(id,v){ let st; try{ st=wkSteps(id,v); }catch(e){ return ""; } 
 function daySessions(d){ const out=[{id:d.main.id,dur:d.dur,v:d.v,main:true}];
   (d.extra||[]).filter(x=>x!==d.main.id&&LIB[x]).forEach(x=>{ const dur=x===d.up&&d.upDur?d.upDur:x===d.gym&&d.gymDur?d.gymDur:LIB[x].dS; out.push({id:x,dur,v:LIB[x].dL&&dur>=LIB[x].dL?"longue":"courte",pin:(d.pinAdd||[]).includes(x),notes:d.notes.filter(n=>LIB[x].up?/^haut du corps/.test(n):/^muscu/.test(n))}); });
   return out; }
-const sicoH=id=>{const i=sico(id); return i?`<span class="sico" title="${(LIB[id]||{}).sport==="velo"?"Vélo":(LIB[id]||{}).sport==="course"?"Course à pied":"Musculation"}">${i}</span> `:"";};
+const sicoH=id=>{const i=sico(id); return i?`<span class="sico" title="${(LIB[id]||{}).sport==="velo"?"Vélo":(LIB[id]||{}).sport==="course"?"Course à pied":(LIB[id]||{}).sport==="autre"?"Autre sport":"Musculation"}">${i}</span> `:"";};
 const raceSport=r=>r&&(r.sport||(sportProfile()==="course"?"course":"velo"));
 // classe d'objectif d'une course à pied, d'après sa distance
 const runDistOf=r=>{const d=+(r&&r.dist)||0; return d>=30?42.195:d>=15?21.0975:d>0&&d<7.5?5:10;};
@@ -1561,7 +1566,7 @@ function buildWeek(mon,availOverride,opt={}){
   let todayDone=S.sessions.some(s=>s.date===TODAY&&s.id!=="R0");
   // musculation seule déjà faite (2e séance du jour, prévue ou non, quelle qu'elle soit) : la séance principale prévue reste à faire
   if(live&&todayDone&&mon===mondayOf(TODAY)){ const lg=S.sessions.filter(s=>s.date===TODAY&&s.id!=="R0");
-    if(lg.every(s=>(LIB[s.id]||{}).sport==="muscu")){ const P=buildWeek(mon,availOverride,Object.assign({},opt,{asPlanned:true})).days.find(d=>d.date===TODAY);
+    if(lg.every(s=>["muscu","autre"].includes((LIB[s.id]||{}).sport))){ const P=buildWeek(mon,availOverride,Object.assign({},opt,{asPlanned:true})).days.find(d=>d.date===TODAY);
       if(P&&P.main&&!["R0","RACE"].includes(P.main.id)&&(LIB[P.main.id]||{}).sport!=="muscu") todayDone=false; } }
   if(live) days.forEach(d=>{ if(d.date>TODAY||(d.date===TODAY&&!todayDone)) return; const done=S.sessions.filter(s=>s.date===d.date), L=s=>LIB[s.id]||{};
     Object.assign(d,{past:true,done,avail:0,main:{id:"R0"},pastDur:done.reduce((a,s)=>a+(+s.dur||0),0),
@@ -2187,7 +2192,7 @@ function decideToday(ci){
   const out=(id,o={})=>Object.assign({id,trace,limits,R,plan,slot},o);
   const time=ci.time===""||ci.time==null?slot.avail:+ci.time;
   // musculation déjà faite alors que la séance principale reste à faire : elle ne clôt pas la journée
-  const done=sessionsOn(TODAY).filter(s=>slot.past||!((slot.extra||[]).includes(s.id)||(LIB[s.id]||{}).sport==="muscu"));
+  const done=sessionsOn(TODAY).filter(s=>slot.past||!((slot.extra||[]).includes(s.id)||["muscu","autre"].includes((LIB[s.id]||{}).sport)));
   const weekLogs=S.sessions.filter(s=>s.date>=mon&&s.date<TODAY);
   const weekMin=weekLogs.reduce((a,s)=>a+(+s.dur||0),0);
   const keysDone=weekLogs.filter(isKeyLog).length;
@@ -2453,7 +2458,7 @@ function evalFree(id,dur,ci,r){
 }
 function renderFree(r,ci){
   const box=document.getElementById("freeBox"); if(!box) return;
-  const pr0=sportProfile()==="course"; const opts=(pr0?[]:[["E2","Sortie libre en endurance"],["E4","Sortie longue"],["E3","Endurance avec sprints"],["GRP","Sortie de groupe / club (intensité variable)"]]).concat(Object.values(LIB).filter(x=>x.sport!=="repos"&&(!pr0||x.sport!=="velo")&&!["E2","E4","E3"].includes(x.id)).map(x=>[x.id,x.nom]));
+  const pr0=sportProfile()==="course"; const opts=(pr0?[]:[["E2","Sortie libre en endurance"],["E4","Sortie longue"],["E3","Endurance avec sprints"],["GRP","Sortie de groupe / club (intensité variable)"]]).concat(Object.values(LIB).filter(x=>x.sport!=="repos"&&x.sport!=="autre"&&(!pr0||x.sport!=="velo")&&!["E2","E4","E3"].includes(x.id)).map(x=>[x.id,x.nom]));
   box.innerHTML=`<h3>${pr0?"Je veux courir autrement / faire autre chose":"Je veux rouler quand même / faire autre chose"}</h3>
     <p class="small muted">C’est toi qui décides. L’appli te dit ce que ça implique et recale la suite de ta semaine dès que la séance est enregistrée.</p>
     <div class="row"><label style="flex:1 1 220px">Ce que je veux faire<select id="frId">${opts.map(o=>`<option value="${o[0]}">${esc(o[1])}</option>`).join("")}</select></label>
@@ -2771,7 +2776,8 @@ function svgLines(series){
 let anSel=null;
 function renderSuivi(){
   const sel=document.getElementById("lg_sess");
-  if(!sel.options.length||sel.dataset.p!==sportProfile()){sel.dataset.p=sportProfile();sel.innerHTML=`<option value="RACE">Course</option>`+Object.values(LIB).filter(s=>s.sport!=="repos"&&(sportProfile()!=="course"||s.sport!=="velo")).map(s=>`<option value="${s.id}">${esc(s.nom)}</option>`).join("");}
+  if(!sel.options.length||sel.dataset.p!==sportProfile()){sel.dataset.p=sportProfile();const og=(lab,f)=>{const o=Object.values(LIB).filter(f).map(s=>`<option value="${s.id}">${esc(s.nom)}</option>`).join(""); return o?`<optgroup label="${lab}">${o}</optgroup>`:"";};
+    sel.innerHTML=`<option value="RACE">Course (compétition)</option>`+og("Autres sports",s=>s.sport==="autre")+og("Vélo",s=>s.sport==="velo"&&sportProfile()!=="course")+og("Course à pied",s=>s.sport==="course")+og("Musculation",s=>s.sport==="muscu");}
   if(!document.getElementById("lg_date").value) document.getElementById("lg_date").value=TODAY;
   const A=computeAlerts();
   document.getElementById("alerts").innerHTML=A.length?A.map(a=>`<div class="alert ${a[0]}"><b>${esc(a[1])}</b>${esc(a[2])}</div>`).join(""):`<div class="alert good"><b>Aucune alerte</b>Rien d’anormal dans les données enregistrées.</div>`;
@@ -3283,7 +3289,7 @@ function parseFIT(buf){
     else if((d.g===18||d.g===12)&&v[5]!=null&&d.g===18) out.sport=v[5];
     else if(d.g===12&&v[0]!=null&&out.sport==null) out.sport=v[0];
   }
-  const sp=out.sport; out.sport=sp===2?"velo":sp===1?"course":(sp===10||sp===4)?"muscu":"velo";
+  const sp=out.sport; out.sport=sp===2?"velo":sp===1?"course":(sp===10||sp===4)?"muscu":autreFit(sp)?"autre":"velo"; if(out.sport==="autre") out.xid=autreFit(sp);
   return out;
 }
 function parseXMLTrack(text,kind){
@@ -3338,7 +3344,7 @@ function metricsFromSeries(ser,sport){
 }
 function inferId(m,sport){
   const P=PH[phaseFor(TODAY)];
-  if(sport==="course") return m.dur>=75?"C3":"C1"; if(sport==="muscu") return P.gymType||"M2";
+  if(sport==="autre") return m.xid||"XA"; if(sport==="course") return m.dur>=75?"C3":"C1"; if(sport==="muscu") return P.gymType||"M2";
   if(m.zmin){const z=m.zmin;
     if(z[5]+z[6]>=4&&z[4]<8) return "A1"; if(z[4]+z[5]>=8) return "V1"; if(z[3]>=20) return "S1"; if(z[2]+z[3]>=25) return "T1";
     if(m.dur>=150) return "E4"; if(m.ifv<.6) return "E1"; if(m.sprints>=4) return "E3"; return "E2";}
@@ -3364,7 +3370,7 @@ function addImported(rec){
   if(pl&&inf&&pl.sport===inf.sport&&!!pl.key===!!inf.key&&pd.main.id!=="R0") {rec.planned=pd.main.id; if(pl.key||["E2","E3","E4","E1"].includes(rec.id)) rec.id=pd.main.id;}
   // endurance prévue mais séance clé devinée (zones, effet d'entraînement) : une sortie de groupe ou vallonnée y ressemble vite. On garde l'endurance prévue ; seule une preuve nette (efforts qui collent à la séance, ou tours du compteur) la fera changer.
   else if(pl&&inf&&pl.sport==="velo"&&inf.sport==="velo"&&["E1","E2","E3","E4","E5"].includes(pd.main.id)&&inf.key&&rec.id!=="RACE") {rec.planned=pd.main.id; rec.id=pd.main.id;}
-  if(rec._ser){ try{rec.an=analyzeSeries(rec,rec._ser); if(rec.an.id&&rec.an.id!==rec.id) rec.id=rec.an.id; applyTE(rec);}catch(e){} delete rec._ser; }
+  if(rec._ser){ try{rec.an=analyzeSeries(rec,rec._ser); if(rec.an.id&&rec.an.id!==rec.id&&rec.sport!=="autre") rec.id=rec.an.id; applyTE(rec);}catch(e){} delete rec._ser; }
   S.sessions.push(rec); return true;
 }
 // même sortie reçue deux fois (synchro Garmin puis fichier .fit, par exemple) : on complète sans dupliquer
@@ -3429,7 +3435,7 @@ async function importFiles(files,opt={}){
       else {err.push(en.name+" : format non pris en charge");continue;}
       const ser=toSeries(parsed.records); if(!ser.start||ser.p.length<60){if(!opt.quiet||entries.length<10) err.push(en.name+" : trop court ou sans données");continue;}
       if(cutoff&&iso(new Date(ser.start*1000))<cutoff){old++;continue;}
-      const m=Object.assign(metricsFromSeries(ser,parsed.sport),parsed.dev||{}); m._ser=Object.assign(ser,{laps:parsed.laps||[],steps:parsed.steps||[],wkt:parsed.wkt||null});
+      const m=Object.assign(metricsFromSeries(ser,parsed.sport),parsed.dev||{}); if(parsed.xid) m.xid=parsed.xid; m._ser=Object.assign(ser,{laps:parsed.laps||[],steps:parsed.steps||[],wkt:parsed.wkt||null});
       const res=addImported(recFromMetrics(m,parsed.sport,Math.round(ser.start),"fichier","file:"+Math.round(ser.start),en.name)); if(res==="merged") mrg++; else res?ok++:skip++;
     }catch(e){err.push(en.name+" : "+(e.message||"lecture impossible"));}
   }
@@ -4636,7 +4642,8 @@ function durSec(a){
   if(/min/i.test(k)) return n*60; if(/_s$|sec|InSeconds/i.test(k)) return n; return n>300?n:n*60;
 }
 const gSport=a=>{const t=String(a.activity_type||a.activityType||a.type||"").toLowerCase();
-  if(/cycl|bik|ride|velo/.test(t)) return "velo"; if(/run|trail/.test(t)) return "course"; if(/strength|weight|fitness_equipment|training/.test(t)) return "muscu"; return null;};
+  if(/cycl|bik|ride|velo/.test(t)) return "velo"; if(/run|trail/.test(t)) return "course"; if(/strength|weight|fitness_equipment|training/.test(t)) return "muscu"; if(gAutre(a)) return "autre"; return null;};
+const gAutre=a=>{const t=String(a.activity_type||a.activityType||a.type||"").toLowerCase(); const R=[["XT",/tennis/],["XP",/padel|badminton|squash|racket|pickleball/],["XN",/swim|natation/],["XF",/soccer|football|basket|rugby|hockey|volley|handball/],["XW",/walk|hik|mountaineer/],["XS",/ski|snowboard/],["XR",/row|kayak|paddl|sup/],["XE",/climb|bouldering/],["XB",/box|martial|mma/],["XY",/yoga|pilates|mobility|breath/]]; const f=R.find(x=>x[1].test(t)); return f?f[0]:(t&&!/cycl|bik|ride|run|trail|strength|weight|fitness|training/.test(t)?"XA":null);};
 function gMsg(t,cls){stravaMsg(t,cls);}
 function gError(e){
   const c=e&&e.code;
@@ -4706,6 +4713,7 @@ async function syncGarmin(manual,fromOverride){
       }catch(e){ const msg=String((e&&e.message)||"")+JSON.stringify((e&&e.result)||""); if(/tier_limit|paid|Basic/i.test(msg)) tierLimited=true; }
     }
     if(!m.dur) continue;
+    if(sport==="autre") m.xid=gAutre(a);
     const rec=recFromMetrics(m,sport,startSec,"garmin","garmin:"+id,a.name||a.activity_name||"");
     if(m.rpeDevice){rec.rpe=m.rpeDevice;rec.rpeEst=false;}
     addImported(rec)?ok++:skip++;
@@ -5297,8 +5305,8 @@ function counters(){$$("#v-suivi .kpi .v, #v-bilan .kpi .v, .v2stat .n, .v2g b")
 // ---- tableau de bord
 const fmtH=m=>{const h=Math.floor(m/60),r=Math.round(m%60);return h+" h"+(r?" "+String(r).padStart(2,"0"):"");};
 function wkData(){const m0=mondayOf(TODAY),out=[];for(let i=11;i>=0;i--){const mon=addDays(m0,-7*i),end=addDays(mon,6);
- const ss=S.sessions.filter(x=>x.date>=mon&&x.date<=end&&x.id!=="R0");let v=0,c=0,g=0;ss.forEach(x=>{const d=+x.dur||0,sp=sessSport(x);if(sp==="course")c+=d;else if(sp==="muscu")g+=d;else v+=d;});
- out.push({mon,v:v,c:c+g,cr:c,g,load:weekLoad(mon),n:ss.length});}return out;}
+ const ss=S.sessions.filter(x=>x.date>=mon&&x.date<=end&&x.id!=="R0");let v=0,c=0,g=0,a=0;ss.forEach(x=>{const d=+x.dur||0,sp=sessSport(x);if(sp==="course")c+=d;else if(sp==="muscu")g+=d;else if(sp==="autre")a+=d;else v+=d;});
+ out.push({mon,v:v,c:c+g+a,cr:c,g,a,load:weekLoad(mon),n:ss.length});}return out;}
 function ring(pct,col,title,sub,lab){pct=Math.max(0,Math.min(100,pct));return `<div class="v2ringc"><div class="v2g" style="--off:${(226*(1-pct/100)).toFixed(1)}"><svg viewBox="0 0 80 80"><circle class="b" cx="40" cy="40" r="36"/><circle class="f" cx="40" cy="40" r="36" stroke="${col}"/></svg><b>${lab}</b></div><div><div class="t">${title}</div><div class="s">${sub}</div></div></div>`;}
 function ringsHTML(mon){let R;try{R=weekReport(mon);}catch(e){return "";}
  const PM=R.cur?R.plannedTD:R.plannedMin, KP=R.cur?R.keysPlTD:R.keysPl, pv=PM?R.doneMin/PM*100:0,pk=KP?Math.min(R.keysDone,KP)/KP*100:0;const L=R.load||0,Lp=(()=>{let a=0,k=0;for(let i=1;i<=4;i++){const x=weekLoad(addDays(mon,-7*i));if(x){a+=x;k++;}}return k?a/k:0;})();const pl=Lp?L/Lp*100:0;
@@ -5308,8 +5316,8 @@ function ringsHTML(mon){let R;try{R=weekReport(mon);}catch(e){return "";}
 function chartHTML(D){const W=640,H=135,pl=34,pb=30,pt=18,pr=8,n=D.length,bw=(W-pl-pr)/n;
  const top=Math.max(60,...D.map(d=>d.v+d.c)),stepH=top<=300?60:top<=720?120:top<=1200?240:360,mx=Math.ceil(top/stepH)*stepH;
  const y=v=>H-pb-(H-pb-pt)*v/mx;let g="";for(let v=0;v<=mx;v+=stepH){const yy=y(v);g+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" stroke="var(--line)" ${v?'stroke-dasharray="2 4"':""}/><text x="${pl-6}" y="${yy+3}" text-anchor="end">${v/60} h</text>`;}
- let bars="";D.forEach((d,i)=>{const x=pl+i*bw+bw*.17,w=bw*.66;let acc=0;const segs=[[d.v,"var(--v4-1)"],[d.cr,"var(--v4-2)"],[d.g,"var(--v4-3)"]].filter(z=>z[0]>0);
-  const tip=`Sem. du ${parse(d.mon).toLocaleDateString("fr-FR",{day:"numeric",month:"short"})}|${fmtH(d.v+d.c)} : ${[d.v?"vélo "+fmtH(d.v):"",d.cr?"course "+fmtH(d.cr):"",d.g?"muscu "+fmtH(d.g):""].filter(Boolean).join(" · ")||"repos"}|charge ${Math.round(d.load)} (RPE × min)`;
+ let bars="";D.forEach((d,i)=>{const x=pl+i*bw+bw*.17,w=bw*.66;let acc=0;const segs=[[d.v,"var(--v4-1)"],[d.cr,"var(--v4-2)"],[d.g,"var(--v4-3)"],[d.a||0,"var(--v4-4)"]].filter(z=>z[0]>0);
+  const tip=`Sem. du ${parse(d.mon).toLocaleDateString("fr-FR",{day:"numeric",month:"short"})}|${fmtH(d.v+d.c)} : ${[d.v?"vélo "+fmtH(d.v):"",d.cr?"course "+fmtH(d.cr):"",d.g?"muscu "+fmtH(d.g):"",d.a?"autres sports "+fmtH(d.a):""].filter(Boolean).join(" · ")||"repos"}|charge ${Math.round(d.load)} (RPE × min)`;
   bars+=`<g data-tip="${tip.replace(/"/g,"&quot;")}"><rect x="${pl+i*bw}" y="${pt}" width="${bw}" height="${H-pb-pt}" fill="transparent"/>`;
   segs.forEach((z,k)=>{const h=(H-pb-pt)*z[0]/mx,gap=acc>0?2:0;bars+=`<rect class="v2bar" style="transition-delay:${i*45+k*60}ms" x="${x}" y="${y(acc)-h+gap}" width="${w}" height="${Math.max(1,h-gap)}" rx="${k===segs.length-1?4:2}" fill="${z[1]}"/>`;acc+=z[0];});
   bars+=`<text x="${x+w/2}" y="${H-10}" text-anchor="middle">${parse(d.mon).toLocaleDateString("fr-FR",{day:"numeric",month:"numeric"})}</text></g>`;});
@@ -5680,9 +5688,9 @@ try{ render(); }catch(e){ console.warn("lf",e); }
 </script>
 
 <style id="v4css">
-:root{--v4-1:#2a78d6;--v4-2:#eb6834;--v4-3:#1baf7a}.v4{--v4-band:color-mix(in srgb,var(--ink) 7%,transparent);--v4-grid:var(--line)}
-@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){--v4-1:#3987e5;--v4-2:#d95926;--v4-3:#199e70}}
-:root[data-theme="dark"]{--v4-1:#3987e5;--v4-2:#d95926;--v4-3:#199e70}
+:root{--v4-1:#2a78d6;--v4-2:#eb6834;--v4-3:#1baf7a;--v4-4:#8a5cd6}.v4{--v4-band:color-mix(in srgb,var(--ink) 7%,transparent);--v4-grid:var(--line)}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){--v4-1:#3987e5;--v4-2:#d95926;--v4-3:#199e70;--v4-4:#9b72e0}}
+:root[data-theme="dark"]{--v4-1:#3987e5;--v4-2:#d95926;--v4-3:#199e70;--v4-4:#9b72e0}
 .v4card{padding:20px 22px}
 .v4head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px}
 .v4head h2{margin:0}.v4head .s{font-size:13px;color:var(--muted)}
@@ -5774,14 +5782,14 @@ body.lite .phw:hover{border-color:var(--line2,var(--accent))}
 <script id="v4js">
 (function(){
 "use strict";
-const SP=[["velo","Vélo","var(--v4-1)"],["course","Course","var(--v4-2)"],["muscu","Muscu","var(--v4-3)"]];
+const SP=[["velo","Vélo","var(--v4-1)"],["course","Course","var(--v4-2)"],["muscu","Muscu","var(--v4-3)"],["autre","Autres sports","var(--v4-4)"]];
 const DJ=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"], DI=["L","M","M","J","V","S","D"];
 const E=t=>String(t==null?"":t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const T=(...l)=>E(l.filter(Boolean).join("\n"));
 const dl=d=>parse(d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}).replace(/^./,c=>c.toUpperCase());
 const hrs=m=>{const h=m/60;return (Math.round(h*10)/10).toString().replace(".",",")+" h";};
 const fmt=m=>fmtMin(Math.round(m));
-const sum=o=>(o.velo||0)+(o.course||0)+(o.muscu||0);
+const sum=o=>(o.velo||0)+(o.course||0)+(o.muscu||0)+(o.autre||0);
 const reduce=matchMedia("(prefers-reduced-motion:reduce)").matches;
 let ID=0;
 /* ---------- infobulle commune ---------- */
@@ -5805,7 +5813,7 @@ function table(head,rows){ return `<details class="v4tbl"><summary>Voir en table
 function dayData(mon){
   const W=buildWeek(mon);
   return W.days.map((d,i)=>{
-    const done={velo:0,course:0,muscu:0}, pl={velo:0,course:0,muscu:0};
+    const done={velo:0,course:0,muscu:0,autre:0}, pl={velo:0,course:0,muscu:0,autre:0};
     (S.sessions||[]).forEach(s=>{ if(s.date!==d.date||s.id==="R0") return; const sp=sessSport(s); if(sp in done) done[sp]+=+s.dur||0; });
     if(!sum(done)&&d.date>=TODAY&&d.main&&d.main.id!=="R0"){
       if(d.main.id==="RACE") pl[sportProfile()==="course"?"course":"velo"]+=d.dur||0;
@@ -5834,7 +5842,7 @@ function bars(items,o){
 }
 function legend(show){ return `<div class="v4leg">${SP.filter(p=>show[p[0]]).map(p=>`<span><i style="background:${p[2]}"></i>${p[1]}</span>`).join("")}${show.pl?`<span><i class="pl"></i>Prévu</span>`:""}</div>`; }
 function weekItems(mon,short){
-  const dd=dayData(mon); const used={velo:0,course:0,muscu:0}; let pl=false;
+  const dd=dayData(mon); const used={velo:0,course:0,muscu:0,autre:0}; let pl=false;
   const items=dd.map(d=>{ const hasD=sum(d.done)>0; const src=hasD?d.done:d.pl; const segs=SP.map(p=>({v:src[p[0]],c:p[2],pl:!hasD})).filter(x=>x.v>0);
     SP.forEach(p=>{ if(src[p[0]]>0) used[p[0]]=1; }); if(!hasD&&sum(d.pl)>0) pl=true;
     const lines=SP.filter(p=>src[p[0]]>0).map(p=>p[1]+" : "+fmt(src[p[0]])); if(d.race) lines.unshift("Course : "+d.race.name);
@@ -5887,7 +5895,7 @@ function tile(k,field,unit,days,o){ o=o||{}; const R=refs(days)[field], {v,lab}=
 function mount(id,after,html,cls){ let n=document.getElementById(id); if(!n){ n=document.createElement("div"); n.id=id; } n.className=cls; n.innerHTML=html; if(after&&n.previousElementSibling!==after&&after.parentNode) after.after(n); arm(n); growRings(n); return n; }
 function tileGrid(){ const has=["hrv","rhr","sleep"].some(f=>ciSeries(f,28).v.some(x=>x!=null)); return has?`<div class="v4tiles">${tile("VFC (ms)","hrv","ms",28)}${tile("FC de repos","rhr","bpm",28,{color:"var(--v4-2)"})}${tile("Sommeil","sleep","h",28,{color:"var(--v4-3)"})}</div>`:""; }
 function weekCard(mon,title,compact){ const {dd,items,used}=weekItems(mon), done=dd.reduce((a,d)=>a+sum(d.done),0), plan=dd.reduce((a,d)=>a+sum(d.pl),0), tot=done+plan;
-  const by={velo:0,course:0,muscu:0}; dd.forEach(d=>SP.forEach(p=>{ by[p[0]]+=d.done[p[0]]+d.pl[p[0]]; }));
+  const by={velo:0,course:0,muscu:0,autre:0}; dd.forEach(d=>SP.forEach(p=>{ by[p[0]]+=d.done[p[0]]+d.pl[p[0]]; }));
   const rows=SP.filter(p=>by[p[0]]>0).map(p=>`<div><span><i style="background:${p[2]}"></i>${p[1]}</span><b>${fmt(by[p[0]])}</b></div>`).join("");
   return {done,plan,tot,html:`<div class="v4head"><h2>${E(title)}</h2><span class="s">${tot?fmt(done)+" faites · "+fmt(plan)+" à venir":"Aucune séance cette semaine"}</span></div>
    <div class="v4row"><div>${bars(items,{aria:"Minutes par jour, par sport",h:compact?170:210,w:compact?380:600,bw:compact?30:36})}${legend(used)}${table(["Jour","Fait","Prévu"],dd.map(d=>[dl(d.date),sum(d.done)?fmt(sum(d.done)):"—",sum(d.pl)?fmt(sum(d.pl)):"—"]))}</div>
@@ -5973,7 +5981,7 @@ function renderFormeV4(){ const hc=document.getElementById("hrvChart"); if(!hc) 
   let M=document.getElementById("v4Mason"); const grid=hc.closest(".grid2"); if(!M&&!grid) return;
   if(!M){ M=document.createElement("div"); M.id="v4Mason"; grid.after(M); [...grid.querySelectorAll(":scope>.stack>*")].forEach(c=>M.appendChild(c)); grid.classList.add("v4gone"); }
   const put=(id,html)=>{ let n=document.getElementById(id); if(!n){ n=document.createElement("div"); n.id=id; M.appendChild(n); } n.className=html?"card v4card v4":"v4gone"; n.innerHTML=html; if(html) arm(n); };
-  const pm=pmcSeries(84), by={velo:0,course:0,muscu:0}, from=addDays(TODAY,-83); (S.sessions||[]).forEach(s=>{ if(s.date<from||s.id==="R0") return; const sp=sessSport(s); if(sp in by) by[sp]+=+s.dur||0; });
+  const pm=pmcSeries(84), by={velo:0,course:0,muscu:0,autre:0}, from=addDays(TODAY,-83); (S.sessions||[]).forEach(s=>{ if(s.date<from||s.id==="R0") return; const sp=sessSport(s); if(sp in by) by[sp]+=+s.dur||0; });
   const parts=SP.map(p=>({n:p[1],c:p[2],v:by[p[0]]})).filter(p=>p.v>0), tot=parts.reduce((a,p)=>a+p.v,0);
   let a="",b="";
   if(pm&&pm.length>14){ const labels=pm.map(r=>({short:parse(r[0]).toLocaleDateString("fr-FR",{day:"numeric",month:"short"}).replace(".",""),long:dl(r[0])}));
