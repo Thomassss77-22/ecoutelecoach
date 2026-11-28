@@ -1559,10 +1559,10 @@ function buildWeek(mon,availOverride,opt={}){
   // jours passés : on ne replanifie rien, on prend en compte ce qui a été fait (séances enregistrées)
   const live=!opt.phase&&!opt.asPlanned;
   let todayDone=S.sessions.some(s=>s.date===TODAY&&s.id!=="R0");
-  // musculation seule déjà faite (2e séance du jour) : la séance principale prévue reste à faire
+  // musculation seule déjà faite (2e séance du jour, prévue ou non, quelle qu'elle soit) : la séance principale prévue reste à faire
   if(live&&todayDone&&mon===mondayOf(TODAY)){ const lg=S.sessions.filter(s=>s.date===TODAY&&s.id!=="R0");
     if(lg.every(s=>(LIB[s.id]||{}).sport==="muscu")){ const P=buildWeek(mon,availOverride,Object.assign({},opt,{asPlanned:true})).days.find(d=>d.date===TODAY);
-      if(P&&P.main&&!["R0","RACE"].includes(P.main.id)&&(LIB[P.main.id]||{}).sport!=="muscu"&&lg.every(s=>(P.extra||[]).includes(s.id))) todayDone=false; } }
+      if(P&&P.main&&!["R0","RACE"].includes(P.main.id)&&(LIB[P.main.id]||{}).sport!=="muscu") todayDone=false; } }
   if(live) days.forEach(d=>{ if(d.date>TODAY||(d.date===TODAY&&!todayDone)) return; const done=S.sessions.filter(s=>s.date===d.date), L=s=>LIB[s.id]||{};
     Object.assign(d,{past:true,done,avail:0,main:{id:"R0"},pastDur:done.reduce((a,s)=>a+(+s.dur||0),0),
       pastKey:done.some(s=>L(s).key||+s.rpe>=7||teHard(s)), pastGym:done.some(s=>L(s).sport==="muscu"), pastRun:done.filter(s=>L(s).sport==="course").length,
@@ -2186,7 +2186,8 @@ function decideToday(ci){
   if(ci.cardiac==="1"||ci.ill==="below"||ci.pain==="sharp"){R.lvl="bad";R.label="Feu rouge";}
   const out=(id,o={})=>Object.assign({id,trace,limits,R,plan,slot},o);
   const time=ci.time===""||ci.time==null?slot.avail:+ci.time;
-  const done=sessionsOn(TODAY).filter(s=>slot.past||!(slot.extra||[]).includes(s.id));
+  // musculation déjà faite alors que la séance principale reste à faire : elle ne clôt pas la journée
+  const done=sessionsOn(TODAY).filter(s=>slot.past||!((slot.extra||[]).includes(s.id)||(LIB[s.id]||{}).sport==="muscu"));
   const weekLogs=S.sessions.filter(s=>s.date>=mon&&s.date<TODAY);
   const weekMin=weekLogs.reduce((a,s)=>a+(+s.dur||0),0);
   const keysDone=weekLogs.filter(isKeyLog).length;
@@ -2369,12 +2370,14 @@ function renderToday(){
   // séance principale déjà faite : la musculation prévue en plus reste proposée
   const secSrc=r.slot&&r.slot.past&&r.slot.date===TODAY?(buildWeek(mondayOf(TODAY),null,{asPlanned:true}).days.find(d=>d.date===TODAY)||r.slot):r.slot;
   const sec=secSrc&&r.id!=="RACE"&&r.R&&r.R.lvl!=="bad"&&(r.id!=="R0"||(r.slot&&r.slot.past))?daySessions(secSrc).slice(1).filter(x=>x.id!==r.id&&x.id!==secSrc.main.id):[];
-  const done=S.sessions.filter(x=>x.date===TODAY&&x.id!=="R0"&&!sec.some(y=>y.id===x.id));
-  const secHTML=sec.map((x,k)=>{ const L=LIB[x.id], d2=S.sessions.find(y=>y.date===TODAY&&y.id===x.id);
+  const isGym=id=>(LIB[id]||{}).sport==="muscu", sameSlot=(x,y)=>y.id===x.id||(isGym(x.id)&&isGym(y.id)&&(!!(LIB[x.id]||{}).up)===(!!(LIB[y.id]||{}).up));
+  const doneToday=S.sessions.filter(y=>y.date===TODAY&&y.id!=="R0"), d2of=x=>doneToday.find(y=>y.id===x.id)||doneToday.find(y=>sameSlot(x,y));
+  const done=doneToday.filter(x=>!sec.some(y=>d2of(y)===x));
+  const secHTML=sec.map((x,k)=>{ const L=LIB[x.id], d2=d2of(x);
     return `<section class="second" aria-labelledby="s2h${k}"><div class="s2h"><h2 id="s2h${k}">${sportPill(x.id)}${esc(dispName(x.id))}</h2><span class="when">${fmtMin(x.dur)} · ${L.up?"après ta séance, les jambes ne travaillent pas":"au moins 3 h après ta séance, idéalement 6 h"}</span></div>
       ${L.sport==="muscu"?gymChips(x.id,x.v):svgWorkout(x.id,x.v,x.dur)}<p class="small muted" style="margin:0">${esc(L.int||"")}</p>
       ${d2?`<div class="alert good"><b>Séance faite</b>${esc(L.nom)}, ${fmtMin(+d2.dur||0)}.</div>`:`<div class="actions"><label>Durée faite (min)<input id="q2Dur${k}" type="number" value="${x.dur}"></label><label>RPE (0-10)<input id="q2Rpe${k}" type="number" min="0" max="10"></label><button class="btn${r.slot&&r.slot.past?"":" ghost"}" type="button" data-q2="${k}">J’ai fait cette séance</button></div>`}</section>`; }).join("");
-  const secLeft=!!(r.slot&&r.slot.past&&sec.some(x=>!S.sessions.some(y=>y.date===TODAY&&y.id===x.id)));
+  const secLeft=!!(r.slot&&r.slot.past&&sec.some(x=>!d2of(x)));
   const intShort=s.int?String(s.int).split(/[;,(·]/)[0].trim():"";
   const fields=[["Durée",r.dur?fmtMin(r.dur):"—"],r.id==="RACE"?["Priorité","course "+r.race.prio]:/^e\d$/.test(r.variant||"")?["Étape",(+r.variant.slice(1)+1)+" sur 8"]:["Version",r.variant==="longue"?"longue":"courte"],intShort&&intShort.length<=22?["Intensité",intShort]:null,["Glucides du jour",ch.gLo+"-"+ch.gHi+" g"]].filter(Boolean);
   const demoBar=S.settings.demo?`<div class="alert warn demo-bar" style="margin:0 0 16px"><b>Plan d’exemple</b>Il part de réglages par défaut (FTP ${S.settings.ftp} W, ${String(S.settings.maxH).replace(".",",")} h par semaine au plus), pas de toi. Réponds au questionnaire de départ (3 min) pour un plan à ta mesure.<div class="row" style="margin-top:8px"><button class="btn small" type="button" id="demoStart">Répondre au questionnaire</button></div></div>`:"";
