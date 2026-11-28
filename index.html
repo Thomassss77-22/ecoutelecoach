@@ -3493,6 +3493,44 @@ function detectReps(p,hr,d,minW,maxN,steady){
   reps.forEach(r=>{ const h=hr.slice(r.i,r.i+d).filter(x=>x>0); r.hr=h.length?Math.round(mean(h)):null; r.hrMax=h.length?Math.max(...h):null; r.t=Math.round(r.i/60); });
   return reps;
 }
+// Détection des montées sur la distance (méthode Strava / Garmin ClimbPro) :
+// 1) altitude rééchantillonnée tous les 10 m, pics isolés retirés (médiane sur 50 m) puis lissée sur 110 m ;
+// 2) montée = du point bas au sommet, close quand on redescend de plus de max(10 m, 20 % du gain, plafonné à 40 m) : un replat ou un court
+//    faux-plat descendant au milieu d'une longue montée ne la coupe pas ;
+// 3) approche et sortie en faux plat rognées (pente < 2 % sur 200 m) ;
+// 4) retenue si au moins 500 m, 3 % de moyenne et un score (longueur en m × pente en %) d'au moins 1 500, comme Garmin ;
+//    catégorie selon le score : 4e > 8 000, 3e > 16 000, 2e > 32 000, 1re > 64 000, HC > 80 000.
+function climbsByDistance(alt,dist,spd){
+  const n=alt.length; if(n<120) return null; const D=new Array(n); let acc=0, ok=0;
+  for(let i=0;i<n;i++){ if(dist[i]!=null&&(i===0||dist[i]>=(D[i-1]??0))){ D[i]=dist[i]; acc=dist[i]; ok++; } else { acc+=(spd[i]!=null&&spd[i]>0?spd[i]:0); D[i]=acc; } }
+  if(ok<n*.5&&spd.filter(x=>x!=null).length<n*.5) return null;
+  const idx=[]; for(let i=0;i<n;i++) if(alt[i]!=null&&D[i]!=null&&(!idx.length||D[i]>D[idx[idx.length-1]])) idx.push(i);
+  if(idx.length<60) return null; const D0=D[idx[0]], D1=D[idx[idx.length-1]]; if(D1-D0<800) return null;
+  const ST=10, m=Math.floor((D1-D0)/ST)+1, G=new Array(m), Ti=new Array(m); let j=0;
+  for(let g=0;g<m;g++){ const d=D0+g*ST; while(j<idx.length-2&&D[idx[j+1]]<d) j++; const i0=idx[j], i1=idx[Math.min(j+1,idx.length-1)], d0=D[i0], d1=D[i1], f=d1>d0?Math.min(1,Math.max(0,(d-d0)/(d1-d0))):0;
+    G[g]=alt[i0]+(alt[i1]-alt[i0])*f; Ti[g]=f<.5?i0:i1; }
+  const med=G.map((_,g)=>{ const w=G.slice(Math.max(0,g-2),g+3).sort((a,b)=>a-b); return w[w.length>>1]; });
+  const Z=med.map((_,g)=>{ const w=med.slice(Math.max(0,g-5),g+6); return w.reduce((a,b)=>a+b,0)/w.length; });
+  const cand=[]; let lo=0,hi=0;
+  for(let g=1;g<m;g++){ if(Z[g]>Z[hi]) hi=g; const gain=Z[hi]-Z[lo], thr=Math.max(10,Math.min(40,gain*.2));
+    if(hi>lo&&Z[hi]-Z[g]>thr){ cand.push([lo,hi]); lo=g; hi=g; } else if(Z[g]<Z[lo]){ lo=g; hi=g; } }
+  if(hi>lo) cand.push([lo,hi]);
+  const W=20, gr=(x,y)=>(Z[y]-Z[x])/((y-x)*ST), out=[];
+  // un vrai plat d'au moins 500 m (< 1 %) à l'intérieur sépare deux montées distinctes
+  const parts=[]; for(const [a0,b0] of cand){ let s0=a0, k=a0;
+    while(k<b0){ const flat=k2=>{ const x=Math.max(a0,k2-25), y=Math.min(b0,k2+25); return y>x&&gr(x,y)<.01; };
+      if(flat(k)){ let e=k; while(e<b0&&flat(e)) e++; if(e-k>=50&&k>s0&&e<b0){ parts.push([s0,k]); s0=e; } k=e+1; } else k++; }
+    parts.push([s0,b0]); }
+  for(let [a,b] of parts){
+    { const z0=Z[a], z1=Z[b], gt=z1-z0, e=Math.max(1,Math.min(5,gt*.03)); while(a<b&&Z[a]<z0+e) a++; while(b>a&&Z[b]>z1-e) b--; }
+    const w=10; while(b-a>w*2&&gr(a,a+w)<.02) a++; while(b-a>w*2&&gr(b-w,b)<.02) b--;
+    const L=(b-a)*ST, gain=Z[b]-Z[a], grade=L>0?gain/L*100:0, score=L*grade;
+    if(L<500||grade<3||score<1500) continue;
+    let gMax=0; for(let k=a;k+W<=b;k++) gMax=Math.max(gMax,gr(k,k+W)*100);
+    const cat=score>80000?"HC":score>64000?"1re cat.":score>32000?"2e cat.":score>16000?"3e cat.":score>8000?"4e cat.":"non classée";
+    out.push({a:Ti[a],b:Ti[b],gain,L,grade,gMax:+gMax.toFixed(1),score:Math.round(score),cat}); }
+  return out;
+}
 function analyzeSeries(rec,ser){
   const ftp=S.settings.ftp, p=ser.p.map(x=>x||0), hr=ser.hr.map(x=>x||0), n=p.length, an={ftp};
   const hasP=p.filter(x=>x>0).length>n*.3, hasH=hr.filter(x=>x>0).length>n*.3; an.hasP=hasP; an.hasH=hasH;
@@ -3613,28 +3651,25 @@ function deepStats(ser,p,hr,hasP,hasH){
   if(hasH&&!hasP){ const thr=fc*.85, ef=[]; let s0=-1; for(let i=0;i<=n;i++){ const on=i<n&&hr[i]>=thr; if(on&&s0<0) s0=i; if(!on&&s0>=0){ if(i-s0>=120) ef.push({t:Math.round(s0/60),d:Math.round((i-s0)/60),hr:Math.round(mean(hr.slice(s0,i))),hrMax:Math.max(...hr.slice(s0,i))}); s0=-1; } } o.hrEfforts=ef.slice(0,12); }
   // accélérations franches (sprints) repérées par la vitesse quand il n'y a pas de puissance
   if(!hasP&&hasS){ let c=0,last=-999; for(let i=8;i<n;i++){ const a=spd[i],b=spd[i-8]; if(a!=null&&b!=null&&a-b>=2.2&&a*3.6>=35&&i-last>60){c++;last=i;} } o.accel=c; }
-  // montées et bosses : du point bas au sommet ; une descente de 10 m ou plus (ou 30 % du gain) clôt la montée ;
-  // les extrémités en faux plat sont rognées pour que la pente et la durée correspondent à la vraie montée
-  if(hasA){ const A=smoothArr(alt,20), cl=[]; let s0=-1,t=-1;
-    const close=()=>{ if(s0<0||t<=s0) return; const g0=A[t]-A[s0]; if(g0<20) return;
-      let a=s0; while(a<t&&A[a]<=A[s0]+g0*.02) a++; a=Math.max(s0,a-5); let b=t; while(b>a&&A[b]>=A[t]-g0*.01) b--; b=Math.min(t,b+5);
-      // rogne le faux plat d'approche et de sortie (pente locale sur 1 min < 2 %, ou < 2 m de montée par minute sans distance)
-      const loc=(i,j)=>{const dz=A[j]-A[i], dd=dist[j]!=null&&dist[i]!=null?dist[j]-dist[i]:null; return dd&&dd>30?dz/dd:(dz>=2?.05:0);};
-      while(b-a>120&&loc(a,a+60)<.015) a+=10; while(b-a>120&&loc(b-60,b)<.015) b-=10;
-      const gain=A[b]-A[a], dur=b-a; if(gain<20||dur<45) return;
-      const d=dist[b]!=null&&dist[a]!=null?dist[b]-dist[a]:null, grade=d&&d>50?gain/d*100:null; if(grade!=null&&grade<2.5) return;
-      const seg=x=>{const v=x.slice(a,b).filter(y=>y!=null&&y>0);return v.length?mean(v):null;}, v=d?d/dur:null, m=kg+8;
+  // montées : détection sur la DISTANCE (comme Strava et Garmin ClimbPro), puis secours sur le temps sans GPS ni capteur de vitesse
+  if(hasA){ const cl=[], m=kg+8;
+    const mk=(a,b,x)=>{ const gain=x?x.gain:alt[b]-alt[a], dur=b-a; if(dur<30) return;
+      const d=x?x.L:(dist[b]!=null&&dist[a]!=null?dist[b]-dist[a]:null), grade=x?x.grade:(d&&d>50?gain/d*100:null);
+      const seg=y=>{const v=y.slice(a,b).filter(z=>z!=null&&z>0);return v.length?mean(v):null;}, v=d?d/dur:null;
       const est=v&&grade!=null&&grade>=2.5?Math.round((m*9.81*gain/dur+.004*m*9.81*v+.5*1.2*.4*v**3)/.976):null;
-      cl.push({t:Math.round(a/60*10)/10,dur:Math.round(dur/60*10)/10,gain:Math.round(gain),km:d?+(d/1000).toFixed(1):null,grade:grade?+grade.toFixed(1):null,vam:Math.round(gain/dur*3600),
-        hr:hasH?Math.round(seg(hr)):null,hrMax:hasH?Math.max(...hr.slice(a,b).map(x=>x||0)):null,p:hasP?Math.round(mean(p.slice(a,b).map(x=>x||0))):null,est,cad:hasC?Math.round(seg(cad)):null,
-        kmh:v?+(v*3.6).toFixed(1):null,kind:gain>=150?"montée":gain>=50?"côte":"bosse"}); };
-    for(let i=0;i<n;i++){ const x=A[i]; if(x==null) continue;
-      if(s0<0){s0=i;t=i;continue;}
-      if(x>A[t]) t=i;
-      const g=A[t]-A[s0];
-      if(A[t]-x>Math.max(10,Math.min(25,g*.3))){ close(); s0=i; t=i; }
-      else if(x<=A[s0]){ s0=i; t=i; } }
-    close(); o.climbs=cl.sort((a,b)=>a.t-b.t).slice(0,30); }
+      cl.push({t:Math.round(a/60*10)/10,dur:Math.round(dur/60*10)/10,gain:Math.round(gain),km:d?+(d/1000).toFixed(2):null,grade:grade?+grade.toFixed(1):null,gMax:x?x.gMax:null,score:x?x.score:null,cat:x?x.cat:null,vam:Math.round(gain/dur*3600),
+        hr:hasH?Math.round(seg(hr)):null,hrMax:hasH?Math.max(...hr.slice(a,b).map(z=>z||0)):null,p:hasP?Math.round(mean(p.slice(a,b).map(z=>z||0))):null,est,cad:hasC?Math.round(seg(cad)):null,
+        kmh:v?+(v*3.6).toFixed(1):null,kind:x?x.cat:gain>=150?"montée":gain>=50?"côte":"bosse"}); };
+    const dc=climbsByDistance(alt,dist,spd);
+    if(dc) dc.forEach(x=>mk(x.a,x.b,x));
+    else { const A=smoothArr(alt,20); let s0=-1,t=-1;
+      const close=()=>{ if(s0<0||t<=s0) return; const g0=A[t]-A[s0]; if(g0<20) return;
+        let a=s0; while(a<t&&A[a]<=A[s0]+g0*.02) a++; a=Math.max(s0,a-5); let b=t; while(b>a&&A[b]>=A[t]-g0*.01) b--; b=Math.min(t,b+5);
+        if(A[b]-A[a]>=20) mk(a,b,null); };
+      for(let i=0;i<n;i++){ const x=A[i]; if(x==null) continue; if(s0<0){s0=i;t=i;continue;} if(x>A[t]) t=i; const g=A[t]-A[s0];
+        if(A[t]-x>Math.max(10,Math.min(25,g*.3))){ close(); s0=i; t=i; } else if(x<=A[s0]){ s0=i; t=i; } }
+      close(); }
+    o.climbs=cl.sort((a,b)=>a.t-b.t).slice(0,40); o.climbAlgo=dc?"distance":"temps"; }
   // courbe compacte (1 point par minute) pour le graphique
   const B=60, sr=[]; for(let i=0;i<n;i+=B){ const sl=(a,f)=>{const v=a.slice(i,i+B).filter(x=>x!=null&&(f?x>0:true));return v.length?mean(v):null;};
     sr.push([hasP?Math.round(sl(p.map(x=>x||0))):null, hasH?Math.round(sl(hr,1)):null, hasA?Math.round(sl(alt)):null, hasS?Math.round((sl(spd)||0)*3.6):null]); }
@@ -3667,6 +3702,8 @@ function rvStyle(){ if(document.getElementById("rvcss")) return; const st=docume
 .rv-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.rv-chips button.on{border-color:var(--accent);color:var(--accent)}
 .rv-tab{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.rv-tab th,.rv-tab td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:right}.rv-tab th:first-child,.rv-tab td:first-child{text-align:left}
 .rv-tab button{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px}
+.clcat{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap;background:var(--raised);color:var(--muted)}
+.clcat.c4{background:#e3f2e8;color:#1d6b42}.clcat.c3{background:#fbf0d4;color:#8a5a00}.clcat.c2{background:#fde3cf;color:#9a4a10}.clcat.c1{background:#fbdcd8;color:#a3241b}.clcat.chc{background:#5c1414;color:#fff}
 .ridebox{position:relative;cursor:zoom-in}.ridebtn{margin-top:6px}`; document.head.appendChild(st); }
 function rvRows(an){ const f=an.fine&&an.fine.length>5; return {rows:f?an.fine:(an.curve||[]),step:f?10:60}; }
 function openRideViewer(an,title){
@@ -3713,7 +3750,7 @@ function rvStats(a,b){ const V=RV, R=V.rows.slice(a,b+1), col=k=>R.map(r=>r[k]),
   return o; }
 function rvQuick(){ const V=RV, el=document.getElementById("rvQuick"); if(!el) return; const an=V.an, toI=m=>Math.round(m*60/V.step), chips=[];
   ((an.blocks&&an.blocks.list)||[]).filter(b=>b.int==="effort").forEach((b,k)=>{ const t=b.ti??b.t, a=toI(t), z=Math.min(V.n-1,a+Math.max(1,Math.round(b.d/V.step))-1); if(z-a>=1&&(z-a)<V.n*.9) chips.push([a,z,`Bloc ${k+1} (${fmtS(b.d)})`]); });
-  (an.climbs||[]).forEach((c,k)=>{ const a=toI(c.t), z=Math.min(V.n-1,a+Math.max(1,toI(c.dur))-1); chips.push([a,z,`Montée ${k+1} (${c.gain} m, ${c.grade} %)`]); });
+  (an.climbs||[]).forEach((c,k)=>{ const a=toI(c.t), z=Math.min(V.n-1,a+Math.max(1,toI(c.dur))-1); chips.push([a,z,`Montée ${k+1}${c.cat&&c.cat!=="non classée"?" · "+c.cat:""} (${c.km?String(c.km).replace(".",",")+" km, ":""}${String(c.grade).replace(".",",")} %)`]); });
   // meilleurs efforts : puissance si capteur, sinon FC
   const hasP=V.rows.some(r=>r[0]>0), k=hasP?0:1, arr=V.rows.map(r=>r[k]||0), pre=[0]; arr.forEach(x=>pre.push(pre[pre.length-1]+x));
   [[60,"1 min"],[300,"5 min"],[1200,"20 min"],[3600,"1 h"]].forEach(([sec,l])=>{ const w=Math.round(sec/V.step); if(w<2||w>V.n) return; let best=-1,bi=0; for(let i=0;i+w<=V.n;i++){ const s=pre[i+w]-pre[i]; if(s>best){best=s;bi=i;} } if(best>0) chips.push([bi,bi+w-1,`Meilleur ${l} ${hasP?Math.round(best/w)+" W":"(FC "+Math.round(best/w)+")"}`]); });
@@ -3936,8 +3973,8 @@ function reviewHTML(sx){
   const zp=an.zp?zoneBars(an.zp,["Z1 récup","Z2 endurance","Z3 tempo","Z4 seuil","Z5 PMA","Z6 anaérobie","Z7 neuromusc."],ZCOL7):"";
   const tgt={E1:"quasi tout en Z1",E2:"≥ 85 % en Z1-Z2",E3:"Z2 + quelques secondes très haut",E4:"≥ 85 % en Z1-Z2",E5:"Z2 avec des blocs de Z3",T1:"blocs en Z3 haute",S1:"blocs en Z4",S2:"alternance Z4/Z5",V1:"répétitions en Z5",V2:"répétitions en Z5-Z6",V3:"répétitions en Z5-Z6",A1:"répétitions en Z6",A2:"fond Z3 + relances Z6-Z7",SP2:"Z3 haute + sprints Z7"}[id];
   // 4. montées
-  const clSum=an.climbs&&an.climbs.length?`<p class="small">${an.climbs.length} montée(s) et bosse(s) d’au moins 20 m, soit ${an.climbs.reduce((a,k)=>a+k.gain,0)} m de D+ sur ${sx.gainSum||sm.gain||"—"} m au total ; le reste vient des petites ondulations. Temps passé à monter : ${fmtMin(Math.round(an.climbs.reduce((a,k)=>a+k.dur,0)))}${an.hasH?", FC moyenne en montée "+Math.round(an.climbs.reduce((a,k)=>a+(k.hr||0)*k.dur,0)/Math.max(1,an.climbs.reduce((a,k)=>a+(k.hr?k.dur:0),0)))+" bpm":""}.</p>`:"";
-  const cl=an.climbs&&an.climbs.length?clSum+`<div class="tablewrap"><table><thead><tr><th>Départ</th><th>Type</th><th>Durée</th><th>D+</th><th>Pente</th><th>VAM</th><th>FC moy. / max</th><th>${an.hasP?"Puissance":"Puissance estimée"}</th><th>W/kg</th><th>Cadence</th></tr></thead><tbody>${an.climbs.map(k=>{const w=an.hasP?k.p:k.est;return `<tr><td>${fx(k.t,0)} min</td><td>${esc(k.kind||"montée")}</td><td>${k.dur<2?Math.round(k.dur*60)+" s":fmtMin(Math.round(k.dur))}</td><td class="num">${k.gain} m${k.km?" · "+fx(k.km,1)+" km":""}</td><td class="num">${k.grade!=null?fx(k.grade,1)+" %":"—"}</td><td class="num">${k.vam} m/h</td><td class="num">${k.hr?k.hr+" / "+k.hrMax:"—"}</td><td class="num">${w?w+" W":"—"}</td><td class="num">${w?fx(w/kg,1):"—"}</td><td class="num">${k.cad||"—"}</td></tr>`;}).join("")}</tbody></table></div>${!an.hasP?`<p class="small muted">Puissance estimée par la physique (poids ${kg} kg + 8 kg de vélo, vitesse, pente) : fiable à ± 10 % sur les pentes de plus de 5 %, beaucoup moins en faux plat ou avec du vent.</p>`:""}`:"";
+  const clSum=an.climbs&&an.climbs.length?`<p class="small">${an.climbAlgo==="distance"?an.climbs.length+" montée(s) d’au moins 500 m à 3 % de moyenne (méthode Strava / Garmin : score = longueur × pente ≥ 1 500)"+(an.climbs.some(k=>k.cat&&k.cat!=="non classée")?", dont "+an.climbs.filter(k=>k.cat&&k.cat!=="non classée").length+" classée(s)":""):an.climbs.length+" montée(s) et bosse(s) d’au moins 20 m"}, soit ${an.climbs.reduce((a,k)=>a+k.gain,0)} m de D+ sur ${sx.gainSum||sm.gain||"—"} m au total ; le reste vient des petites ondulations. Temps passé à monter : ${fmtMin(Math.round(an.climbs.reduce((a,k)=>a+k.dur,0)))}${an.hasH?", FC moyenne en montée "+Math.round(an.climbs.reduce((a,k)=>a+(k.hr||0)*k.dur,0)/Math.max(1,an.climbs.reduce((a,k)=>a+(k.hr?k.dur:0),0)))+" bpm":""}.</p>`:"";
+  const cl=an.climbs&&an.climbs.length?clSum+`<div class="tablewrap"><table><thead><tr><th>Départ</th><th>Catégorie</th><th>Durée</th><th>D+</th><th>Pente moy. / max</th><th>VAM</th><th>FC moy. / max</th><th>${an.hasP?"Puissance":"Puissance estimée"}</th><th>W/kg</th><th>Cadence</th></tr></thead><tbody>${an.climbs.map(k=>{const w=an.hasP?k.p:k.est;return `<tr><td>${fx(k.t,0)} min</td><td>${k.cat?`<span class="clcat c${{"HC":"hc","1re cat.":"1","2e cat.":"2","3e cat.":"3","4e cat.":"4"}[k.cat]||"n"}" title="Score ${k.score}">${esc(k.cat)}</span>`:esc(k.kind||"montée")}</td><td>${k.dur<2?Math.round(k.dur*60)+" s":fmtMin(Math.round(k.dur))}</td><td class="num">${k.gain} m${k.km?" · "+fx(k.km,1)+" km":""}</td><td class="num">${k.grade!=null?fx(k.grade,1)+" %":"—"}${k.gMax?" / "+fx(k.gMax,1)+" %":""}</td><td class="num">${k.vam} m/h</td><td class="num">${k.hr?k.hr+" / "+k.hrMax:"—"}</td><td class="num">${w?w+" W":"—"}</td><td class="num">${w?fx(w/kg,1):"—"}</td><td class="num">${k.cad||"—"}</td></tr>`;}).join("")}</tbody></table></div>${!an.hasP?`<p class="small muted">Puissance estimée par la physique (poids ${kg} kg + 8 kg de vélo, vitesse, pente) : fiable à ± 10 % sur les pentes de plus de 5 %, beaucoup moins en faux plat ou avec du vent.</p>`:""}`:"";
   // 5. meilleurs efforts et records
   const others=S.sessions.filter(o=>o!==sx), since=addDays(sx.date,-90);
   const bestOf=(w,arr)=>Math.max(0,...arr.map(o=>((o.an&&o.an.mmp)||o.mmp||{})[w]||0));
