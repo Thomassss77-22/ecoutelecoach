@@ -3084,6 +3084,8 @@ function renderEvidence(){try{renderEvidenceRun();}catch(e){}
 const store={mode:"local",ref:null,busy:false,pending:false};
 const LSK="coach-route-v1";
 let saveTimer=null;
+document.addEventListener("change",e=>{ const el=e.target&&e.target.closest&&e.target.closest("[data-sesstype]"); if(!el) return;
+  const sx=S.sessions[+el.dataset.sesstype]; if(!sx) return; if(el.value) sx.idOv=el.value; else delete sx.idOv; save(); renderAll(); });
 function save(){
   // stockage léger : la courbe minute par minute n'est gardée que pour les 40 séances les plus récentes
   const withC=S.sessions.filter(x=>x.an&&x.an.curve).sort((a,b)=>a.date<b.date?1:-1); withC.slice(40).forEach(x=>{delete x.an.curve;});
@@ -3539,7 +3541,10 @@ function lapBlocks(rec,ser,p,hr,an){
   else { const flatten=(id,v,lap)=>{let st;try{st=wkSteps(id,v); if(lap) st=lapOpen(st);}catch(e){return null;} const f=[],w=a=>a.forEach(x=>{if(x.rep){for(let i=0;i<x.rep;i++)w(x.steps);}else f.push(x);}); w(st); return f;};
     const ids=[...new Set([rec.planned,an.id,rec.id,...Object.keys(LIB)].filter(x=>x&&LIB[x]&&LIB[x].sport==="velo"&&!["E1","E2","E4"].includes(x)))];
     for(const id of ids){ for(const [v,lap] of [["courte",1],["longue",1],["courte",0],["longue",0]]){ if(lap&&S.settings.lapStart===0) continue; const f=flatten(id,v,lap); if(!f) continue;
-      if(f.length===laps.length||f.length===laps.length-1){ const ok=f.every((x,i)=>{const d=laps[i].timer||laps[i].elapsed; return x.open||!d||Math.abs(d-x.d)<=Math.max(20,x.d*.25);}).valueOf();
+      // tolère aussi l'absence de tour de retour au calme (enregistrement arrêté juste après le dernier bloc)
+      if(f.length===laps.length||f.length===laps.length-1||(f.length===laps.length+1&&f[f.length-1].int==="cooldown")){ const ok=f.every((x,i)=>{ if(i>=laps.length) return true; const d=laps[i].timer||laps[i].elapsed;
+          // échauffement et retour au calme : durée libre (on coupe le compteur quand on veut), seuls les blocs comptent
+          return x.open||x.int==="warmup"||x.int==="cooldown"||!d||Math.abs(d-x.d)<=Math.max(20,x.d*.25);}).valueOf();
         if(ok){ const hrMode=S.settings.wkTarget==="hr"||!an.hasP; mapped=id; plan=laps.map((l,i)=>{const x=f[i]; if(!x) return null; let tg=null;
             if(x.lo!=null){ if(hrMode){const h=pctToHr(x.lo,x.hi); if(h) tg={type:"hr",lo:h[0],hi:h[1]};} else tg={type:"p",lo:Math.round(x.lo*S.settings.ftp/100),hi:Math.round(x.hi*S.settings.ftp/100)}; }
             return {n:x.n,int:x.int==="active"?"effort":x.int==="rest"?"récup":x.int==="warmup"?"échauffement":x.int==="cooldown"?"retour au calme":null,tg,spr:x.lo==null&&x.int==="active"};}); src="séance "+LIB[id].nom; break; } } }
@@ -3640,9 +3645,23 @@ function zoneBars(vals,labels,colors){
 }
 const ZCOL5=["#9db7d5","#5b8fd1","#e7b54a","#e07b39","#c0392b"], ZCOL7=["#c8d6e5","#9db7d5","#5b8fd1","#e7b54a","#e07b39","#c0392b","#7d1d16"];
 
+// séance d'intervalles lue dans les tours (au moins 3 blocs de même durée, 2 min ou plus, nettement plus hauts en FC que le reste),
+// même si elle ne correspond à aucune séance de la bibliothèque : elle ne doit jamais être jugée comme une sortie facile
+function lapIntervals(an){
+  const BL=an&&an.blocks&&an.blocks.list; if(!BL||BL.length<5) return null;
+  // premier et dernier tour (échauffement, retour au calme) exclus ; chaque bloc retenu doit être réellement haut en FC
+  const c=BL.slice(1,-1).filter(b=>b.d>=120&&b.d<=1800&&b.hr&&b.hr>=fcRef()*.78); let best=null;
+  for(const ref of c){ const g=c.filter(b=>Math.abs(b.d-ref.d)<=Math.max(15,ref.d*.15)); if(g.length<3) continue;
+    const gh=mean(g.map(b=>b.hr)), rest=BL.filter(b=>!g.includes(b)&&b.hr), rh=rest.length?mean(rest.map(b=>b.hr)):0;
+    if(gh<fcRef()*.8||(rest.length&&gh<rh+8)) continue;
+    if(!best||g.length>best.g.length||(g.length===best.g.length&&gh>best.gh)) best={g,gh}; }
+  if(!best) return null; const g=best.g;
+  return {n:g.length,d:Math.round(mean(g.map(b=>b.d))),hr:Math.round(best.gh),list:g.map(b=>({i:b.i,hr:b.hr,hrMax:b.hrMax,hrSt:b.hrSt,hrEnd:b.hrEnd}))};
+}
+const sessIdOf=sx=>sx.idOv&&LIB[sx.idOv]?sx.idOv:((sx.an||{}).id||sx.planned||sx.id);
 // verdict lisible, calculé à l'affichage (tient compte de l'historique des mêmes séances)
 function sessionReview(sx){
-  const an=sx.an||{}, id=an.id||sx.planned||sx.id, L=LIB[id]||{}, ftp=an.ftp||S.settings.ftp, good=[], warn=[], next=[]; let score=null;
+  const an=sx.an||{}, id=sessIdOf(sx), L=LIB[id]||{}, ftp=an.ftp||S.settings.ftp, good=[], warn=[], next=[]; let score=null;
   // FC : jamais jugée sur un bloc de moins de 2 min ni sur une récupération (elle met 1 à 2 min à suivre : on ne redescend pas en 20 s) ; vaut aussi pour les séances déjà importées
   if(an.blocks&&an.blocks.list) an.blocks.list.forEach(b=>{ if(b.tg&&b.tg.type==="hr"&&(b.d<120||b.int==="récup")){ b.res=null; b.val=null; } });
   const pct=w=>Math.round(w/ftp*100);
@@ -3685,7 +3704,10 @@ function sessionReview(sx){
     if(an.dec!=null){ (an.dec<=5?good:warn).push(`Découplage aérobie (rapport puissance/FC entre 1re et 2e moitié) : ${fx(an.dec,1)} %.${an.dec<=5?" Endurance de base solide sur cette durée.":" Au-delà de 5 % : endurance de base encore limitée sur cette durée, ou alimentation, hydratation, chaleur."}`);
       if(an.dec>5) next.push("Sur les sorties longues : mange dès la première heure (60-90 g de glucides par heure) et garde la Z2 basse en début de sortie."); }
     if(an.hrDrift!=null&&(+sx.dur||0)>=90) (an.hrDrift<=6?good:warn).push(`Dérive cardiaque : FC ${an.hrDrift>=0?"+":""}${an.hrDrift} bpm entre la 1re et la 2e moitié${an.hrDrift>6?" (fatigue, chaleur, hydratation, terrain plus dur ou allure qui monte : à juger seulement sur une sortie régulière et pas au chaud)":""}.`);
-    if(id!=="E3"&&id!=="E5"&&id!=="D1"){ const over=an.over!=null?an.over:an.hrOver; if(over!=null){ const share=over/Math.max(1,sx.dur);
+    const ivs=!sx.idOv&&!an.set&&!["E3","E5","D1"].includes(id)?lapIntervals(an):null;
+    if(ivs){ good.push(`Séance d’intervalles repérée sur tes tours : ${ivs.n} × ${fmtMin(Math.round(ivs.d/60))||ivs.d+" s"}, FC moyenne ${ivs.hr} bpm sur les blocs (${ivs.list.map(b=>(b.hrEnd||b.hr)).join(", ")} bpm en fin de bloc). Elle n’est pas jugée comme une sortie facile. Si l’appli s’est trompée de séance, choisis la bonne dans « Séance : prévu et réalisé ».`);
+      if(ivs.list.length>=3){ const f=ivs.list[ivs.list.length-1].hr-ivs.list[0].hr; if(f>=8) warn.push(`FC des blocs en hausse de ${f} bpm entre le 1er et le dernier : dérive marquée (fatigue, chaleur ou hydratation).`); } }
+    else if(id!=="E3"&&id!=="E5"&&id!=="D1"){ const over=an.over!=null?an.over:an.hrOver; if(over!=null){ const share=over/Math.max(1,sx.dur);
       if(share>.2) { warn.push(`${fmtMin(over)} au-dessus de la Z2 (${Math.round(share*100)} % de la sortie) : trop appuyé pour une séance facile.`); next.push("Sur les sorties faciles, reste sous "+(an.hasP?Math.round(ftp*.75)+" W":Math.round(fcRef()*.8)+" bpm")+" même dans les bosses (petit braquet, quitte à monter lentement)."); }
       else good.push(`Intensité maîtrisée : ${fmtMin(over)} au-dessus de la Z2.`); } }
     if(an.pace&&an.pace[0]>0){ const d=(an.pace[1]-an.pace[0])/an.pace[0]*100; if(d<-12) warn.push(`Puissance moyenne en baisse de ${Math.round(-d)} % sur le dernier tiers : coup de fatigue ou manque de carburant.`); } }
@@ -3701,10 +3723,11 @@ function sessionReview(sx){
   if(an.other&&LIB[an.other]) warn.push(`Séance reconnue : ${L.nom}, alors que ${LIB[an.other].nom} était prévue ce jour-là.`);
   if(an.notKey&&LIB[an.notKey]) warn.push(`${LIB[an.notKey].nom} était prévue, mais aucun bloc d’intervalles correspondant n’a été trouvé : la sortie est comptée comme de l’endurance.`);
   // Training Effect estimé : affiché, mais il ne fait pas baisser la note de réussite (estimation ±0,5 point)
-  const tc=teCheck(id,sx); let estW=0; if(tc){ if(tc[0]==="good") good.push(tc[1]); else { warn.push(tc[1]+(sx.teEst?" (Training Effect estimé : à prendre avec prudence)":"")); if(sx.teEst) estW=1; } }
+  const ivX=!L.key&&!sx.idOv&&!an.set&&!["E3","E5","D1"].includes(id)?lapIntervals(an):null;
+  const tc=ivX?null:teCheck(id,sx); let estW=0; if(tc){ if(tc[0]==="good") good.push(tc[1]); else { warn.push(tc[1]+(sx.teEst?" (Training Effect estimé : à prendre avec prudence)":"")); if(sx.teEst) estW=1; } }
   if(sx.rpe!==""&&sx.rpe!=null&&!sx.rpeEst){ const r=+sx.rpe;
     if(L.key&&r<=5) warn.push(`RPE ${r} pour une séance clé : soit les cibles sont trop basses, soit l’effort n’y était pas.`);
-    if(!L.key&&r>=7&&id!=="RACE") warn.push(`RPE ${r} pour une séance facile : signe de fatigue, à surveiller dans le check-in de demain.`); }
+    if(!L.key&&!ivX&&r>=7&&id!=="RACE") warn.push(`RPE ${r} pour une séance facile : signe de fatigue, à surveiller dans le check-in de demain.`); }
   if(!sx.an&&sx.hz&&["E1","E2","E4"].includes(id)){ const over=sx.hz.slice(2).reduce((a,b)=>a+b,0), share=over/Math.max(1,+sx.dur||1);
     if(share>.2){warn.push(`${fmtMin(over)} au-dessus de 80 % de ta FC max (${Math.round(share*100)} % de la sortie) : trop appuyé pour une séance facile.`); next.push("Sur les sorties faciles, reste sous "+Math.round(fcRef()*.8)+" bpm, même dans les bosses.");}
     else good.push(`Intensité maîtrisée : ${fmtMin(over)} au-dessus de 80 % de ta FC max.`); }
@@ -3716,7 +3739,7 @@ function sessionReview(sx){
   return {good,warn,next,score};
 }
 function reviewHTML(sx){
-  const R=sessionReview(sx), an=sx.an||{}, id=an.id||sx.planned||sx.id, L=LIB[id]||{}, isRunS=sessSport(sx)==="course", st=S.settings, kg=+st.kg||68, sm=an.sum||{}, ftp=an.ftp||st.ftp;
+  const R=sessionReview(sx), an=sx.an||{}, id=sessIdOf(sx), L=LIB[id]||{}, isRunS=sessSport(sx)==="course", st=S.settings, kg=+st.kg||68, sm=an.sum||{}, ftp=an.ftp||st.ftp;
   const tile=(k,v)=>v==null||v===""?"":`<div class="card" style="padding:8px 10px;min-width:110px;flex:1"><div class="small muted">${k}</div><div style="font-weight:700">${v}</div></div>`;
   const sec=(t,b)=>b?`<div class="stack" style="gap:6px"><h4 style="margin:8px 0 0">${t}</h4>${b}</div>`:"";
   // 1. résumé
@@ -3755,8 +3778,9 @@ function reviewHTML(sx){
   if(wkLoad) rec.push(`Cette séance pèse ${Math.round(my/wkLoad*100)} % de la charge de sa semaine (RPE × minutes).`);
   // synthèse rédigée
   const zz=an.zp?[an.zp[0]+an.zp[1],an.zp[2]+an.zp[3],an.zp.slice(4).reduce((a,b)=>a+b,0)]:(an.zh||sx.hz)?(()=>{const z=an.zh||sx.hz;return [z[0]+z[1],z[2],z[3]+z[4]];})():null, zt=zz?zz.reduce((a,b)=>a+b,0)||1:1;
-  const easy=["E1","E2","E4"].includes(id), parts=[];
-  parts.push(`${L.nom||"Sortie"} de ${fmtMin(+sx.dur||0)}${sm.km||sx.km?", "+fx(sm.km||sx.km,1)+" km":""}${sx.gainSum||sm.gain?" et "+(sx.gainSum||sm.gain)+" m de dénivelé":""}.`);
+  const ivH=!sx.idOv&&!an.set&&!["E3","E5","D1"].includes(id)?lapIntervals(an):null, easy=["E1","E2","E4"].includes(id)&&!ivH, parts=[];
+  const si=S.sessions.indexOf(sx), sp=sessSport(sx), typeSel=si>=0&&sx.an?`<label class="small" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Type de séance<select data-sesstype="${si}" style="width:auto"><option value="">Détection automatique${sx.idOv?"":" ("+esc((LIB[id]||{}).nom||id)+")"}</option>${Object.values(LIB).filter(x=>x.sport===(sp==="course"?"course":"velo")).map(x=>`<option value="${x.id}"${sx.idOv===x.id?" selected":""}>${esc(x.nom)}</option>`).join("")}</select></label>`:"";
+  parts.push(`${ivH?"Séance d’intervalles ("+ivH.n+" × "+(fmtMin(Math.round(ivH.d/60))||ivH.d+" s")+")":L.nom||"Sortie"} de ${fmtMin(+sx.dur||0)}${sm.km||sx.km?", "+fx(sm.km||sx.km,1)+" km":""}${sx.gainSum||sm.gain?" et "+(sx.gainSum||sm.gain)+" m de dénivelé":""}.`);
   if(zz) parts.push(`${Math.round(zz[0]/zt*100)} % du temps en Z1-Z2, ${Math.round(zz[1]/zt*100)} % en tempo et ${Math.round(zz[2]/zt*100)} % au-dessus${easy?(zz[0]/zt>=.8?" : intensité bien tenue pour une sortie facile.":" : trop d’intensité pour une sortie facile."):"."}`);
   if(R.score!=null&&L.key) parts.push(R.score>=80?"Séance clé réussie.":R.score>=55?"Séance clé partiellement réussie.":"Séance clé ratée ou très incomplète.");
   if(an.climbs&&an.climbs.length){ const b=an.climbs.reduce((a,k)=>((an.hasP?k.p:k.est)||0)>((an.hasP?a.p:a.est)||0)?k:a); const w=an.hasP?b.p:b.est;
@@ -3773,7 +3797,7 @@ function reviewHTML(sx){
     ${R.good.length?`<div class="alert good"><b>Ce qui va</b>${R.good.map(esc).join("<br>")}</div>`:""}
     ${R.warn.length?`<div class="alert warn"><b>À surveiller</b>${R.warn.map(esc).join("<br>")}</div>`:""}
     ${R.next.length?`<div class="alert"><b>La prochaine fois</b>${R.next.map(esc).join("<br>")}</div>`:""}
-    ${sec("Séance : prévu et réalisé",(sx.planned&&sx.planned!==id?`<p class="small">Prévu : ${esc((LIB[sx.planned]||{}).nom||sx.planned)} · reconnu : ${esc(L.nom||id)}</p>`:`<p class="small">${esc(L.nom||id)}${L.obj?" · "+esc(L.obj):""}</p>`)+repsT+(an.blocks&&an.blocks.list.some(b=>b.res)?"":hrEf)+(an.set&&an.set.spr&&an.set.reps.length?`<p class="small">Sprints : ${an.set.reps.map(r=>r.w+" W").join(" · ")}</p>`:"")+(an.accel!=null&&id==="E3"?`<p class="small">${an.accel} accélération(s) franche(s) repérée(s) par la vitesse (sans capteur de puissance, l’intensité des sprints ne peut pas être vérifiée).</p>`:""))}
+    ${sec("Séance : prévu et réalisé",typeSel+(sx.planned&&sx.planned!==id?`<p class="small">Prévu : ${esc((LIB[sx.planned]||{}).nom||sx.planned)} · reconnu : ${esc(L.nom||id)}</p>`:`<p class="small">${esc(L.nom||id)}${L.obj?" · "+esc(L.obj):""}</p>`)+repsT+(an.blocks&&an.blocks.list.some(b=>b.res)?"":hrEf)+(an.set&&an.set.spr&&an.set.reps.length?`<p class="small">Sprints : ${an.set.reps.map(r=>r.w+" W").join(" · ")}</p>`:"")+(an.accel!=null&&id==="E3"?`<p class="small">${an.accel} accélération(s) franche(s) repérée(s) par la vitesse (sans capteur de puissance, l’intensité des sprints ne peut pas être vérifiée).</p>`:""))}
     ${an.blocks?sec("Blocs de ta séance",`<p class="small muted">${an.blocks.list.length} blocs lus dans le fichier (un tour par étape de la séance guidée)${an.blocks.wkt?" · séance « "+esc(an.blocks.wkt)+" »":""}${an.blocks.src?" · cibles : "+esc(an.blocks.src):" · pas de cible enregistrée"}.</p><div class="tablewrap"><table><thead><tr><th>#</th><th>Bloc</th><th>Départ</th><th>Durée</th><th>Cible</th><th>Réalisé</th><th>FC moy. / max · début→fin</th><th>Terrain</th><th>Vitesse · cadence</th></tr></thead><tbody>${an.blocks.list.map(b=>`<tr><td>${b.i}</td><td>${esc(b.n||b.int||"—")}${b.int&&b.n?"<br><span class='small muted'>"+esc(b.int)+"</span>":""}</td><td>${fx(b.t,0)} min</td><td>${b.d>=120?fmtMin(Math.round(b.d/60)):b.d+" s"}</td><td class="small">${b.tg?(b.tg.type==="p"?b.tg.lo+"-"+b.tg.hi+" W":b.d<120?"FC non jugée sur "+b.d+" s":b.int==="récup"?"récup libre":b.tg.lo+"-"+b.tg.hi+" bpm"):b.spr?"sprint max":"—"}</td><td>${b.val!=null?`<span class="chip ${b.res==="ok"?"good":b.res?"bad":""}">${b.val} ${b.tg.type==="p"?"W":"bpm"}${b.res==="bas"?" · trop bas":b.res==="haut"?" · trop haut":""}</span>`:b.p?b.p+" W":b.spr&&b.vmax?"pointe "+b.vmax+" km/h":"—"}</td><td class="num small">${b.hr||"—"} / ${b.hrMax||"—"}${b.hrSt&&b.hrEnd?"<br>"+b.hrSt+"→"+b.hrEnd:""}</td><td class="small">${b.gain!=null&&Math.abs(b.gain)>=5?(b.gain>0?"+":"")+b.gain+" m"+(b.grade!=null?" · "+fx(b.grade,1)+" %":""):"plat"}${b.est?"<br>≈ "+b.est+" W estimés":""}</td><td class="small">${b.d<=40&&b.vmax?`pointe ${b.vmax} km/h${b.v0!=null?"<br>départ "+b.v0+" km/h (+"+Math.max(0,b.vmax-b.v0)+")":""}`:`${b.kmh!=null?fx(b.kmh,1)+" km/h":"—"}${b.vmax&&b.d>40?" · max "+b.vmax:""}`}${b.cad?" · "+b.cad+" rpm":""}${b.acc&&b.d>40?"<br>"+b.acc+" accélération(s)":""}</td></tr>`).join("")}</tbody></table></div><p class="small muted">Avec une cible de FC, l’appli juge la 2e moitié du bloc (la FC met 1 à 3 min à monter) ; avec une cible de puissance, la moyenne du bloc.</p>`):""}
     ${sec("Répartition de l’intensité",(tgt?`<p class="small muted">Attendu pour cette séance : ${tgt}.</p>`:"")+(zp?`<p class="small" style="margin:0"><b>Puissance</b> (FTP ${ftp} W)</p>${zp}`:"")+(zh?`<p class="small" style="margin:0"><b>Fréquence cardiaque</b> (FC max ${fcRef()} bpm)</p>${zh}`:""))}
     ${sec("Montées",cl)}
