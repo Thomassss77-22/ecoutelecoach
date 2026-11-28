@@ -8,17 +8,31 @@ Application d'entraînement pour le cyclisme sur route (courses de 90 à 130 km)
 
 - Plan de saison calculé à rebours depuis tes objectifs (base, construction, spécifique, affûtage, compétition, transition).
 - Séance du jour adaptée au check-in du matin, semaines et mois modifiables jour par jour.
-- Import des sorties (.fit, .tcx, .gpx, export complet Garmin en .zip) et analyse détaillée de chaque séance.
+- Import des sorties (.fit, .tcx, .gpx, export complet Garmin en .zip) et analyse détaillée de chaque séance, avec « Ce que la séance t'a apporté » : dose utile réalisée, apport au bloc, efficacité en montée, seuil aérobie mesuré par la VFC.
+- Suivi → « Ma progression » : profil par qualité, efficacité en montée sur 12 semaines, montées de référence, seuil aérobie (DFA-α1), apport au bloc, projection de la forme jusqu'à l'objectif, test sous-maximal de Lamberts.
 - Séances à télécharger en .fit pour une montre ou un compteur Garmin.
 
-## Communauté et partage
+## Site privé entre amis
 
-Profil, fil d'actualité, classement et bravos (tables créées par `supabase/social.sql`).
-Tous les profils sont publics : chaque compte voit le plan de la semaine de tous les autres sur leur profil, et l'analyse détaillée de toutes les sorties depuis le fil ou les profils. Ce partage utilise les tables de `supabase/partage.sql`, à exécuter une fois dans l'éditeur SQL de Supabase.
+Le site n'accepte que les comptes avec e-mail inscrits dans la table `members`. Il n'y a plus de compte anonyme créé automatiquement.
+
+À faire une fois dans Supabase (tableau de bord du projet) :
+
+1. Authentication → Sign In / Providers : décocher **Allow anonymous sign-ins** et **Allow new users to sign up**.
+2. SQL Editor : exécuter `supabase/coach.sql`, puis `supabase/prive.sql` (après `social.sql`, `partage.sql`, `board.sql` et `comments.sql` s'ils n'ont jamais été lancés).
+3. Pour ajouter un ami : Authentication → Users → Add user (e-mail et mot de passe), puis dans le SQL Editor :
+   `insert into public.members (user_id) select id from auth.users where email = 'ami@exemple.fr' on conflict do nothing;`
 
 ## Tes données
 
-Ton profil et tes sorties restent dans ton navigateur, sur ton appareil : rien n'est envoyé à un serveur.
-Pour passer sur un autre appareil : Réglages → « Copier mes données », puis « Importer le texte collé » sur l'autre appareil.
+- La sauvegarde de ton compte (réglages, check-ins, sorties) est dans la table `coach`, lisible par toi seul. Elle contient des données de santé (VFC, FC de repos, sommeil, poids, douleur, maladie) : elle n'est jamais partagée.
+- Les membres voient entre eux le plan de la semaine, le détail des sorties (sans les coordonnées GPS des montées) et les réglages utiles à l'analyse (FTP, FC max, FC seuil, poids, âge).
+- Une copie reste aussi dans le navigateur. Sans compte (« Continuer sans compte »), tout reste sur l'appareil.
+
+## Publication
+
+Le site est servi par GitHub Pages depuis `main`. À chaque publication, mettre la même valeur dans `BUILD` (index.html) et dans `version.json` : c'est ce petit fichier que l'appli lit pour proposer la mise à jour.
+
+Bibliothèques hébergées dans le dépôt : `vendor/supabase-2.119.2.js` (supabase-js, licence MIT) et la police Archivo (`vendor/fonts`, licence SIL OFL).
 
 La synchronisation automatique Garmin ou Strava n'existe que dans la version de l'application ouverte depuis Claude.
