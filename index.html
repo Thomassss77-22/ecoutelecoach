@@ -1562,13 +1562,14 @@ function buildWeek(mon,availOverride,opt={}){
   const raceOn=d=>races.find(r=>r.date===d);
   const warns=[];
   // jours passés : on ne replanifie rien, on prend en compte ce qui a été fait (séances enregistrées)
-  const live=!opt.phase&&!opt.asPlanned;
-  let todayDone=S.sessions.some(s=>s.date===TODAY&&s.id!=="R0");
+  // opt.asOf : la semaine telle que l'appli l'affichait le matin de ce jour-là (jours d'avant faits, ce jour encore à faire)
+  const live=(!opt.phase&&!opt.asPlanned)||!!opt.asOf, T0=opt.asOf||TODAY;
+  let todayDone=!opt.asOf&&S.sessions.some(s=>s.date===TODAY&&s.id!=="R0");
   // musculation seule déjà faite (2e séance du jour, prévue ou non, quelle qu'elle soit) : la séance principale prévue reste à faire
   if(live&&todayDone&&mon===mondayOf(TODAY)){ const lg=S.sessions.filter(s=>s.date===TODAY&&s.id!=="R0");
     if(lg.every(s=>["muscu","autre"].includes((LIB[s.id]||{}).sport))){ const P=buildWeek(mon,availOverride,Object.assign({},opt,{asPlanned:true})).days.find(d=>d.date===TODAY);
       if(P&&P.main&&!["R0","RACE"].includes(P.main.id)&&(LIB[P.main.id]||{}).sport!=="muscu") todayDone=false; } }
-  if(live) days.forEach(d=>{ if(d.date>TODAY||(d.date===TODAY&&!todayDone)) return; const done=S.sessions.filter(s=>s.date===d.date), L=s=>LIB[s.id]||{};
+  if(live) days.forEach(d=>{ if(d.date>T0||(d.date===T0&&!todayDone)) return; const done=S.sessions.filter(s=>s.date===d.date), L=s=>LIB[s.id]||{};
     Object.assign(d,{past:true,done,avail:0,main:{id:"R0"},pastDur:done.reduce((a,s)=>a+(+s.dur||0),0),
       pastKey:done.some(s=>L(s).key||+s.rpe>=7||teHard(s)), pastGym:done.some(s=>L(s).sport==="muscu"), pastRun:done.filter(s=>L(s).sport==="course").length,
       pastLong:done.some(s=>L(s).sport==="velo"&&(+s.dur||0)>=150)}); });
@@ -3093,7 +3094,13 @@ document.addEventListener("change",e=>{ const el=e.target&&e.target.closest&&e.t
   else { if(sx.idAuto!=null) sx.id=sx.idAuto; delete sx.idOv; delete sx.idAuto; delete sx.idEdited; if(sx.an&&sx.an.id&&sx.src!=="manuel") sx.id=sx.an.id; }
   save(); renderAll(); });
 // séance reconnue par les tours du compteur (preuve nette) mais encore affichée sous un autre type : on aligne, sauf choix manuel
-function fixLapMapped(){ (S.sessions||[]).forEach(x=>{ const mp=x.an&&x.an.blocks&&x.an.blocks.mapped; if(mp&&LIB[mp]&&!x.idEdited&&x.id!==mp&&x.id!=="RACE"&&LIB[mp].sport===(LIB[x.id]||{}).sport){ x.id=mp; } }); }
+// sans capteur de puissance, « Endurance + sprints » n'est donné que si des sprints se voient dans les tours (tours de 30 s ou moins) ;
+// sinon c'est de l'endurance fondamentale (le plan prévu reste noté à part)
+function sprintLaps(an){ const BL=an&&an.blocks&&an.blocks.list; return !!(an&&an.blocks&&an.blocks.mapped==="E3")||(BL||[]).filter(b=>b.d<=30).length>=3; }
+function noSprintFix(x){ if(x&&x.id==="E3"&&x.an&&!x.an.hasP&&!x.idEdited&&!sprintLaps(x.an)){ x.id="E2"; x.an.id="E2"; } }
+function fixLapMapped(){ const lim=addDays(mondayOf(TODAY),-7);
+  // séances récentes déjà enregistrées : même correction, et séance prévue relue telle qu'elle était affichée ce jour-là
+  (S.sessions||[]).forEach(x=>{ try{ if(x.date<lim||x.id!=="E3") return; noSprintFix(x); if(x.id==="E2"&&!x.planFix){ const pd=buildWeek(mondayOf(x.date),null,{asOf:x.date}).days[diff(mondayOf(x.date),x.date)]; if(pd&&pd.main&&LIB[pd.main.id]) x.planned=pd.main.id; x.planFix=1; } }catch(e){} }); (S.sessions||[]).forEach(x=>{ const mp=x.an&&x.an.blocks&&x.an.blocks.mapped; if(mp&&LIB[mp]&&!x.idEdited&&x.id!==mp&&x.id!=="RACE"&&LIB[mp].sport===(LIB[x.id]||{}).sport){ x.id=mp; } }); }
 function save(){
   // stockage léger : la courbe minute par minute n'est gardée que pour les 40 séances les plus récentes
   const withC=S.sessions.filter(x=>x.an&&x.an.curve).sort((a,b)=>a.date<b.date?1:-1); withC.slice(40).forEach(x=>{delete x.an.curve;});
@@ -3376,14 +3383,15 @@ function addImported(rec){
   let dup=(rec.ext&&S.sessions.find(s=>s.ext===rec.ext))||S.sessions.find(s=>s.date===rec.date&&s.start&&rec.start&&Math.abs(s.start-rec.start)<300);
   // séance saisie à la main le même jour (sans heure) : même sport et durée proche → c'est la même sortie
   if(!dup) dup=S.sessions.find(s=>s.date===rec.date&&!s.start&&sp(s)===sp(rec)&&Math.abs((+s.dur||0)-rec.dur)<=Math.max(15,rec.dur*.25));
-  if(dup){ const ser=rec._ser; delete rec._ser; const r=mergeInto(dup,rec); if(ser){dup.an=analyzeSeries(dup,ser); if(dup.idEdited&&dup.idOv) dup.id=dup.idOv; else if(dup.an.id&&((dup.src&&dup.src!=="manuel")||(dup.an.blocks&&dup.an.blocks.mapped))) dup.id=dup.an.id; applyTE(dup); return "merged";} return r?"merged":false; }
+  if(dup){ const ser=rec._ser; delete rec._ser; const r=mergeInto(dup,rec); if(ser){dup.an=analyzeSeries(dup,ser); if(dup.idEdited&&dup.idOv) dup.id=dup.idOv; else if(dup.an.id&&((dup.src&&dup.src!=="manuel")||(dup.an.blocks&&dup.an.blocks.mapped))) dup.id=dup.an.id; noSprintFix(dup); applyTE(dup); return "merged";} return r?"merged":false; }
   // la séance prévue ce jour-là prime si elle est cohérente avec ce qui a été fait
-  const plan=buildWeek(mondayOf(rec.date),null,{asPlanned:true}); const pd=plan.days[diff(mondayOf(rec.date),rec.date)]; const pl=LIB[pd.main.id];
+  // séance prévue telle que tu la voyais ce jour-là (le plan se réajuste au fil de la semaine), pas celle du plan de départ du lundi
+  const plan=buildWeek(mondayOf(rec.date),null,{asOf:rec.date}); const pd=plan.days[diff(mondayOf(rec.date),rec.date)]; const pl=LIB[pd.main.id];
   const inf=LIB[rec.id];
   if(pl&&inf&&pl.sport===inf.sport&&!!pl.key===!!inf.key&&pd.main.id!=="R0") {rec.planned=pd.main.id; if(pl.key||["E2","E3","E4","E1"].includes(rec.id)) rec.id=pd.main.id;}
   // endurance prévue mais séance clé devinée (zones, effet d'entraînement) : une sortie de groupe ou vallonnée y ressemble vite. On garde l'endurance prévue ; seule une preuve nette (efforts qui collent à la séance, ou tours du compteur) la fera changer.
   else if(pl&&inf&&pl.sport==="velo"&&inf.sport==="velo"&&["E1","E2","E3","E4","E5"].includes(pd.main.id)&&inf.key&&rec.id!=="RACE") {rec.planned=pd.main.id; rec.id=pd.main.id;}
-  if(rec._ser){ try{rec.an=analyzeSeries(rec,rec._ser); if(rec.an.id&&rec.an.id!==rec.id&&rec.sport!=="autre") rec.id=rec.an.id; applyTE(rec);}catch(e){} delete rec._ser; }
+  if(rec._ser){ try{rec.an=analyzeSeries(rec,rec._ser); if(rec.an.id&&rec.an.id!==rec.id&&rec.sport!=="autre") rec.id=rec.an.id; noSprintFix(rec); applyTE(rec);}catch(e){} delete rec._ser; }
   S.sessions.push(rec); return true;
 }
 // même sortie reçue deux fois (synchro Garmin puis fichier .fit, par exemple) : on complète sans dupliquer
