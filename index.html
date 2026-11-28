@@ -7068,15 +7068,20 @@ async function loadDetX(ids){ ids=ids.filter(Boolean); if(!ids.length) return;
   if(d===null){ await loadDet(ids); return; } d.forEach(r=>{ DET.add(r.id); XD[r.id]=clean(r); }); }
 async function loadKudoers(K){ const ids=[...new Set(Object.values(K).flat())].filter(u=>!KP[u]); if(ids.length) Object.assign(KP,await profilesBy(ids)); Object.assign(KMAP,K); }
 // aperçu de la sortie (équivalent de la carte Strava) : relief, FC et puissance
+let MRN=0;
 function miniRide(curve){ const c=(curve||[]).filter(Array.isArray); if(c.length<5) return "";
-  const W=600,H=96, n=c.length, x=i=>(W*i/(n-1)).toFixed(1), col=k=>c.map(r=>r[k]);
-  const line=(a,lo,hi,y0,y1)=>a.map((v,i)=>v==null||v<=0?null:x(i)+","+(y1-(y1-y0)*(v-lo)/Math.max(1,hi-lo)).toFixed(1)).filter(Boolean).join(" ");
-  const rg=a=>{ const v=a.filter(z=>z!=null&&z>0); return v.length?[Math.min(...v),Math.max(...v)]:null; };
-  const A=rg(col(2)), Hh=rg(col(1)), P=rg(col(0)); let g="";
-  if(A){ const pts=line(col(2),A[0]-(A[1]-A[0])*.15-5,A[1]+5,10,H); g+=`<polygon points="0,${H} ${pts} ${W},${H}" class="mr-alt"/>`; }
-  if(P) g+=`<polyline points="${line(col(0),0,P[1]*1.1,6,H-4)}" class="mr-p"/>`;
-  if(Hh) g+=`<polyline points="${line(col(1),Hh[0]-8,Hh[1]+4,8,H-6)}" class="mr-h"/>`;
-  return g?`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${g}</svg>`:""; }
+  // aperçu sobre : relief en dégradé + FC lissée (ou puissance lissée s'il n'y a pas de FC)
+  const W=600,H=130, n=c.length, x=i=>(W*i/(n-1)).toFixed(1), col=k=>c.map(r=>r[k]);
+  const sm=(a,k)=>a.map((_,i)=>{ const v=a.slice(Math.max(0,i-k),i+k+1).filter(z=>z!=null&&z>0); return v.length?v.reduce((p,q)=>p+q,0)/v.length:null; });
+  const k=Math.max(2,Math.round(n/30)), rg=a=>{ const v=a.filter(z=>z!=null&&z>0); return v.length?[Math.min(...v),Math.max(...v)]:null; };
+  const alt=sm(col(2),Math.max(1,Math.round(k/2))), A=rg(alt), hr=sm(col(1),k), Hh=rg(hr), pw=sm(col(0),k), P=rg(pw);
+  const pts=(a,lo,hi,y0,y1)=>a.map((v,i)=>v==null?null:x(i)+","+(y1-(y1-y0)*(v-lo)/Math.max(1,hi-lo)).toFixed(1)).filter(Boolean).join(" ");
+  const id="mr"+(++MRN); let g=`<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="mr-g0"/><stop offset="1" class="mr-g1"/></linearGradient></defs>`;
+  if(A){ const span=Math.max(30,A[1]-A[0]); g+=`<polygon points="0,${H} ${pts(alt,A[0]-span*.25,A[0]+span,28,H)} ${W},${H}" fill="url(#${id})"/><polyline points="${pts(alt,A[0]-span*.25,A[0]+span,28,H)}" class="mr-altl"/>`; }
+  const L=Hh?{a:hr,r:Hh,c:"mr-h"}:P?{a:pw,r:P,c:"mr-p"}:null;
+  if(L){ const pad=Math.max(5,(L.r[1]-L.r[0])*.15); g+=`<polyline points="${pts(L.a,L.r[0]-pad,L.r[1]+pad,14,H-14)}" class="${L.c}"/>`; }
+  const leg=`<span class="sv-leg">${L?`<i class="${L.c==="mr-h"?"h":"p"}"></i>${L.c==="mr-h"?"FC":"Puissance"}`:""}${A?`<i class="a"></i>Relief`:""}</span>`;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${g}</svg>${leg}`; }
 function kudoSum(id,owner){ const ks=KMAP[id]||[], n=ks.length, nc=(CMT[id]||[]).length, u=me();
   const names=ks.map(k=>u&&k===u.id?"toi":(KP[k]&&KP[k].name)||"un athlète");
   const av=ks.slice(0,3).map(k=>avatar(KP[k]||(u&&k===u.id?{name:soc().name,color:soc().color}:null),"xs")).join("");
@@ -7087,7 +7092,7 @@ function actCard(a,p,K){
   const u=me(), own=u&&a.user_id===u.id, ks=(K&&K[a.id])||KMAP[a.id]||[], mine=u&&ks.includes(u.id), x=XD[a.id]||{};
   if(K) KMAP[a.id]=ks;
   const st=[a.km?["Distance",kmS(a.km)+" km"]:null,a.gain?["Dénivelé",fr(a.gain)+" m"]:null,["Temps",fmtMin(a.dur)],
-    a.sport==="velo"&&x.np?["Puissance NP",x.np+" W"]:a.sport==="velo"&&x.w?["Puissance moy.",x.w+" W"]:null,x.hr?["FC moy.",x.hr+" bpm"]:null].filter(Boolean).slice(0,4);
+    a.sport==="velo"&&x.np?["Puissance",x.np+" W"]:a.sport==="velo"&&x.w?["Puissance",x.w+" W"]:null,x.hr?["FC moy.",x.hr+" bpm"]:null].filter(Boolean).slice(0,4);
   const media=DET.has(a.id)&&x.curve?miniRide(x.curve):"";
   return `<article class="act sv-card"><div class="hd">${avatar(p)}<div class="who"><a href="#communaute/@${esc(p&&p.handle||"")}" data-ath="${esc(p&&p.handle||"")}">${esc(p&&p.name||"Athlète")}</a>
       <div class="sub"><i class="spi">${IC[a.sport]||IC.velo}</i>${whenTxt(a.date,x.start)}${p&&p.city?` · ${esc(p.city)}`:""}</div></div>${a.kind==="cle"?`<span class="sv-key">Séance clé</span>`:""}</div>
@@ -7137,9 +7142,12 @@ function feedStyle(){ if(document.getElementById("svcss")) return; const st=docu
 .sv-card h3 .ttl:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 .sv-stats{display:flex;gap:0;flex-wrap:wrap}.sv-stats div{padding:0 18px;border-left:1px solid var(--line);display:flex;flex-direction:column}.sv-stats div:first-child{padding-left:0;border-left:0}
 .sv-stats span{font-size:12px;color:var(--muted);font-weight:600}.sv-stats b{font-size:20px;font-weight:780;font-stretch:80%;font-variant-numeric:tabular-nums;white-space:nowrap}
-.sv-media{all:unset;display:block;position:relative;margin:14px -18px 0;height:120px;cursor:pointer;background:linear-gradient(180deg,var(--raised),var(--surface));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.sv-media{all:unset;box-sizing:border-box;display:block;position:relative;margin:14px -18px 0;width:calc(100% + 36px);height:130px;cursor:pointer;background:linear-gradient(180deg,var(--raised),var(--surface));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .sv-media svg{width:100%;height:100%;display:block}.sv-media:focus-visible{outline:2px solid var(--accent)}
-.mr-alt{fill:var(--line2);opacity:.85}.mr-h{fill:none;stroke:var(--bad);stroke-width:1.6;vector-effect:non-scaling-stroke}.mr-p{fill:none;stroke:var(--z2);stroke-width:1.2;opacity:.75;vector-effect:non-scaling-stroke}
+.mr-g0{stop-color:var(--z2);stop-opacity:.28}.mr-g1{stop-color:var(--z2);stop-opacity:.04}.mr-altl{fill:none;stroke:var(--z2);stroke-opacity:.55;stroke-width:1.2;vector-effect:non-scaling-stroke}
+.mr-h,.mr-p{fill:none;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}.mr-h{stroke:var(--bad)}.mr-p{stroke:var(--accent)}
+.sv-leg{position:absolute;left:12px;top:9px;display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:650;color:var(--muted)}
+.sv-leg i{display:inline-block;width:12px;height:3px;border-radius:2px;margin-left:6px}.sv-leg i:first-child{margin-left:0}.sv-leg i.h{background:var(--bad)}.sv-leg i.p{background:var(--accent)}.sv-leg i.a{height:8px;background:var(--z2);opacity:.35}
 .sv-pts{position:absolute;right:10px;top:8px;font-size:12px;font-weight:700;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:2px 8px;color:var(--ink)}
 .sv-sum{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--ink);min-height:20px;margin-top:12px}
 .ks-av{display:inline-flex}.ks-av .av{margin-left:-6px}.ks-av .av:first-child{margin-left:0}.sv-sum .dot{color:var(--muted)}
@@ -7171,7 +7179,7 @@ function feedStyle(){ if(document.getElementById("svcss")) return; const st=docu
 .sv-mebar{display:none}
 @media (max-width:1240px){.sv-lay{grid-template-columns:minmax(0,620px) 300px}.sv-lay>aside.sv-left{display:none}.sv-mebar{display:flex}}
 @media (max-width:900px){.sv-lay{grid-template-columns:minmax(0,1fr)}.sv-lay>aside{display:none}.sv-strip{display:block}
-  .sv-card{padding:14px 14px 4px;border-radius:0;border-left:0;border-right:0;margin:0 -16px}.sv-media{margin:12px -14px 0}.sv-card .anabox{margin:6px -14px 0;padding:12px 14px}
+  .sv-card{padding:14px 14px 4px;border-radius:0;border-left:0;border-right:0;margin:0 -16px}.sv-media{margin:12px -14px 0;width:calc(100% + 28px);height:112px}.sv-card .anabox{margin:6px -14px 0;padding:12px 14px}
   .sv-stats div{padding:0 12px}.sv-stats b{font-size:18px}.sv-card h3{font-size:20px}}
 .sv-mebar{align-items:center;gap:12px;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:12px 14px}
 .sv-mebar .t{flex:1;min-width:0}.sv-mebar a{font-weight:800;color:var(--ink);text-decoration:none}.sv-mebar .s{font-size:12.5px;color:var(--muted)}
