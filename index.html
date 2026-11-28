@@ -7026,6 +7026,8 @@ function bind(){ document.querySelectorAll("[data-cm]").forEach(b=>b.onclick=()=
   document.querySelectorAll("[data-ath]").forEach(a=>a.onclick=e=>{ e.preventDefault(); openProfile(a.dataset.ath); });
   document.querySelectorAll("[data-follow]").forEach(b=>b.onclick=()=>follow(b.dataset.follow,b.dataset.on!=="1"));
   document.querySelectorAll("[data-kudo]").forEach(b=>b.onclick=()=>kudo(b)); bindCmts();
+  document.querySelectorAll("[data-ff]").forEach(b=>b.onclick=()=>{ FEEDF=b.dataset.ff; FEEDN=12; renderCm(); });
+  document.querySelectorAll("[data-media]").forEach(m=>m.onclick=()=>{ const b=m.closest("article").querySelector("[data-ana]"); if(b) openAna(b); });
   document.querySelectorAll("[data-ana]").forEach(b=>b.onclick=()=>openAna(b));
   document.querySelectorAll("[data-pw]").forEach(b=>b.onclick=()=>{ PW=+b.dataset.pw; paintPlan(); });
   document.querySelectorAll("[data-share]").forEach(b=>b.onclick=()=>answerShare(+b.dataset.share));
@@ -7050,25 +7052,156 @@ function statusCard(){
   if(/anonymous/i.test(String(e.message||""))) return `<div class="alert warn">La création automatique de compte n’est pas activée dans Supabase (Authentication, Sign In / Providers, « Allow anonymous sign-ins »). En attendant, crée un compte avec ton e-mail.</div>`;
   const m=String(e&&e.message||e); return `<div class="alert warn">Communauté indisponible pour l’instant : ${/fetch|network|load failed/i.test(m)?"pas de connexion internet, ou le service ne répond pas. Réessaie dans un moment.":esc(m)}</div>`;
 }
+/* ===== Communauté façon Strava : cartes, colonnes, filtre ===== */
+let FEEDF="all"; const XD={}, KP={}, KMAP={};
+const IC={
+  velo:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5L9 9h6l3.5 7.5M9 9l3 7.5h-6.5M14 6h2.5"/></svg>',
+  course:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4.5" r="2"/><path d="M8 21l3-6 3 3v3M6 12l3-4 4 1 3 4h3M11 15l-2-4"/></svg>',
+  muscu:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 8v8M18 8v8M21 10v4M6 12h12"/></svg>',
+  cmt:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+  ana:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 16l4-6 4 3 6-8"/></svg>',
+  pin:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/></svg>'};
+const whenTxt=(d,start)=>{ const t=d===TODAY?"Aujourd’hui":d===addDays(TODAY,-1)?"Hier":dfr(d); let h=""; try{ if(start) h=new Date(start*1000).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}); }catch(e){} return t+(h?" à "+h:""); };
+// détails utiles au fil (FC, puissance, heure, profil) sans télécharger toute l'analyse
+async function loadDetX(ids){ ids=ids.filter(Boolean); if(!ids.length) return;
+  let d=await qs(c=>c.from("activity_details").select("id,hr:data->hr,w:data->avgW,np:data->np,start:data->start,curve:data->an->curve").in("id",ids));
+  if(d===null){ await loadDet(ids); return; } d.forEach(r=>{ DET.add(r.id); XD[r.id]=clean(r); }); }
+async function loadKudoers(K){ const ids=[...new Set(Object.values(K).flat())].filter(u=>!KP[u]); if(ids.length) Object.assign(KP,await profilesBy(ids)); Object.assign(KMAP,K); }
+// aperçu de la sortie (équivalent de la carte Strava) : relief, FC et puissance
+function miniRide(curve){ const c=(curve||[]).filter(Array.isArray); if(c.length<5) return "";
+  const W=600,H=96, n=c.length, x=i=>(W*i/(n-1)).toFixed(1), col=k=>c.map(r=>r[k]);
+  const line=(a,lo,hi,y0,y1)=>a.map((v,i)=>v==null||v<=0?null:x(i)+","+(y1-(y1-y0)*(v-lo)/Math.max(1,hi-lo)).toFixed(1)).filter(Boolean).join(" ");
+  const rg=a=>{ const v=a.filter(z=>z!=null&&z>0); return v.length?[Math.min(...v),Math.max(...v)]:null; };
+  const A=rg(col(2)), Hh=rg(col(1)), P=rg(col(0)); let g="";
+  if(A){ const pts=line(col(2),A[0]-(A[1]-A[0])*.15-5,A[1]+5,10,H); g+=`<polygon points="0,${H} ${pts} ${W},${H}" class="mr-alt"/>`; }
+  if(P) g+=`<polyline points="${line(col(0),0,P[1]*1.1,6,H-4)}" class="mr-p"/>`;
+  if(Hh) g+=`<polyline points="${line(col(1),Hh[0]-8,Hh[1]+4,8,H-6)}" class="mr-h"/>`;
+  return g?`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${g}</svg>`:""; }
+function kudoSum(id,owner){ const ks=KMAP[id]||[], n=ks.length, nc=(CMT[id]||[]).length, u=me();
+  const names=ks.map(k=>u&&k===u.id?"toi":(KP[k]&&KP[k].name)||"un athlète");
+  const av=ks.slice(0,3).map(k=>avatar(KP[k]||(u&&k===u.id?{name:soc().name,color:soc().color}:null),"xs")).join("");
+  const txt=n?(n===1?names[0]:names.length===2?names.join(" et "):names[0]+" et "+(n-1)+" autres")+(n===1&&names[0]!=="toi"?" a dit bravo":" ont dit bravo"):"";
+  return n||nc?`${n?`<span class="ks-av">${av}</span><span title="${esc(names.join(", "))}">${esc(txt.replace(/^toi ont/,"toi as"))}</span>`:""}${n&&nc?`<span class="dot">·</span>`:""}${nc?`<button type="button" class="ks-c" data-cbtn="${esc(id)}">${nc} commentaire${nc>1?"s":""}</button>`:""}`:(u&&owner===u.id?"":`<span class="muted">Sois le premier à dire bravo</span>`); }
+function paintSum(id){ const el=document.querySelector(`[data-ksum="${CSS.escape(id)}"]`); if(el){ el.innerHTML=kudoSum(id,el.dataset.owner); bindCmts(el); } }
 function actCard(a,p,K){
-  const mine=me()&&(K[a.id]||[]).includes(me().id), n=(K[a.id]||[]).length;
-  const col=a.sport==="velo"?"var(--v4-1)":a.sport==="course"?"var(--v4-2)":"var(--v4-3)";
-  return `<article class="act"><div class="hd">${avatar(p)}<div><a href="#communaute/@${esc(p&&p.handle||"")}" data-ath="${esc(p&&p.handle||"")}">${esc(p&&p.name||"Athlète")}</a><div class="sub">${dfr(a.date)} · ${SPN[a.sport]||a.sport}${p&&p.city?" · "+esc(p.city):""}</div></div></div>
-    <h3><i class="spm" style="background:${col}"></i>${esc(a.title)}</h3>
-    <div class="nums"><div><span>Durée</span><b>${fmtMin(a.dur)}</b></div>${a.km?`<div><span>Distance</span><b>${kmS(a.km)} km</b></div>`:""}${a.gain?`<div><span>Dénivelé</span><b>${fr(a.gain)} m</b></div>`:""}<div><span>Points</span><b>+${a.pts}</b></div></div>
-    <div class="ft"><button type="button" class="kudo" data-kudo="${esc(a.id)}" aria-pressed="${mine}" ${me()&&a.user_id===me().id?"disabled":""}>${HEART}<span>${n}</span></button><span>${n?n+" bravo"+(n>1?"s":""):(me()&&a.user_id===me().id?"":"Dis bravo")}</span><button type="button" class="cmt-btn" data-cbtn="${esc(a.id)}" aria-label="Commenter cette sortie">💬 Commenter <span>${(CMT[a.id]||[]).length||""}</span></button>${DET.has(a.id)?`<button type="button" class="btn ghost small anabtn" data-ana="${esc(a.id)}" data-uid="${esc(a.user_id)}" data-name="${esc(p&&p.name||"")}" aria-expanded="false">Voir l’analyse</button>`:""}</div>${cmtBlock(a)}</article>`;
+  const u=me(), own=u&&a.user_id===u.id, ks=(K&&K[a.id])||KMAP[a.id]||[], mine=u&&ks.includes(u.id), x=XD[a.id]||{};
+  if(K) KMAP[a.id]=ks;
+  const st=[a.km?["Distance",kmS(a.km)+" km"]:null,a.gain?["Dénivelé",fr(a.gain)+" m"]:null,["Temps",fmtMin(a.dur)],
+    a.sport==="velo"&&x.np?["Puissance NP",x.np+" W"]:a.sport==="velo"&&x.w?["Puissance moy.",x.w+" W"]:null,x.hr?["FC moy.",x.hr+" bpm"]:null].filter(Boolean).slice(0,4);
+  const media=DET.has(a.id)&&x.curve?miniRide(x.curve):"";
+  return `<article class="act sv-card"><div class="hd">${avatar(p)}<div class="who"><a href="#communaute/@${esc(p&&p.handle||"")}" data-ath="${esc(p&&p.handle||"")}">${esc(p&&p.name||"Athlète")}</a>
+      <div class="sub"><i class="spi">${IC[a.sport]||IC.velo}</i>${whenTxt(a.date,x.start)}${p&&p.city?` · ${esc(p.city)}`:""}</div></div>${a.kind==="cle"?`<span class="sv-key">Séance clé</span>`:""}</div>
+    <h3>${DET.has(a.id)?`<button type="button" class="ttl" data-media="${esc(a.id)}">${esc(a.title)}</button>`:esc(a.title)}</h3>
+    <div class="sv-stats">${st.map(([l,v])=>`<div><span>${l}</span><b>${v}</b></div>`).join("")}</div>
+    ${media?`<button type="button" class="sv-media" data-media="${esc(a.id)}" aria-label="Voir l’analyse de cette sortie">${media}<span class="sv-pts">+${a.pts} pts</span></button>`:""}
+    <div class="sv-sum" data-ksum="${esc(a.id)}" data-owner="${esc(a.user_id)}">${kudoSum(a.id,a.user_id)}</div>
+    <div class="ft sv-bar"><button type="button" class="kudo ab" data-kudo="${esc(a.id)}" aria-pressed="${!!mine}" ${own?"disabled title=\"Ta sortie\"":""}>${HEART}<span class="lab">${mine?"Bravo envoyé":"Bravo"}</span></button>
+      <button type="button" class="ab" data-cbtn="${esc(a.id)}">${IC.cmt}<span class="lab">Commenter</span></button>
+      ${DET.has(a.id)?`<button type="button" class="ab anabtn" data-ana="${esc(a.id)}" data-uid="${esc(a.user_id)}" data-name="${esc(p&&p.name||"")}" aria-expanded="false">${IC.ana}<span class="lab">Analyse</span></button>`:""}</div>
+    ${cmtBlock(a)}</article>`;
 }
+function weekBars(){ const mon=mondayOf(TODAY), D=["L","M","M","J","V","S","D"], v=D.map((_,i)=>(S.sessions||[]).filter(s=>s.date===addDays(mon,i)).reduce((a,s)=>a+(+s.dur||0),0)), mx=Math.max(60,...v);
+  return `<div class="sv-week" aria-label="Minutes d’entraînement par jour cette semaine">${v.map((m,i)=>`<div class="${addDays(mon,i)===TODAY?"today":""}" title="${fmtMin(m)||"repos"}"><i style="height:${Math.max(m?6:2,Math.round(m/mx*44))}px" class="${m?"on":""}"></i><span>${D[i]}</span></div>`).join("")}</div>`; }
+async function meCard(u,ids,mp){ const st=profileStats(), fol=await q(c=>c.from("follows").select("follower").eq("followee",u.id))||[];
+  const last=(S.sessions||[]).filter(s=>s.date<=TODAY&&s.id!=="R0").sort((a,b)=>a.date<b.date?1:-1)[0];
+  return `<div class="card sv-me"><div class="sv-me-hd">${avatar(mp,"md")}<div><a href="#communaute/@${esc(mp.handle||"")}" data-ath="${esc(mp.handle||"")}">${esc(mp.name||"")}</a><div class="small muted">@${esc(mp.handle||"")}</div></div></div>
+    <div class="sv-cnt"><div><span>Abonnements</span><b>${ids.length}</b></div><div><span>Abonnés</span><b>${fol.length}</b></div><div><span>Points</span><b>${fr(st.pts_week)}</b></div></div>
+    ${last?`<div class="sv-last"><span>Dernière activité</span><b>${esc((LIB[last.id]||{}).nom||"Séance")}</b> · ${whenTxt(last.date)}</div>`:""}
+    <div class="sv-wk"><div class="sv-wk-hd"><b>Cette semaine</b><span>${st.streak} sem. de série</span></div>${weekBars()}
+    <div class="sv-wk-tot"><div><span>Temps</span><b>${fmtMin(st.week.h)||"0 min"}</b></div><div><span>Distance</span><b>${fr(st.week.km)} km</b></div><div><span>Dénivelé</span><b>${fr(st.week.gain)} m</b></div></div></div></div>`; }
+async function topCard(u){ const mon=mondayOf(TODAY), rows=(await q(c=>c.from("profiles").select("user_id,handle,name,color,stats").limit(300))||[])
+    .map(p=>({p,pw:p.stats&&p.stats.week_mon===mon?p.stats.pts_week||0:0})).filter(r=>r.pw>0).sort((a,b)=>b.pw-a.pw).slice(0,5);
+  return rows.length?`<div class="card sv-side"><div class="sv-side-hd"><h2>Classement de la semaine</h2><button type="button" class="lnk" data-cm="classement">Tout voir</button></div>${rows.map((r,i)=>`<div class="sv-rk ${r.p.user_id===u.id?"me":""}"><b class="n">${i+1}</b>${avatar(r.p,"xs")}<a href="#communaute/@${esc(r.p.handle)}" data-ath="${esc(r.p.handle)}">${esc(r.p.name)}</a><span>${fr(r.pw)} pts</span></div>`).join("")}</div>`:""; }
+async function suggestCard(u,ids){ const set=new Set(ids); const rows=((await q(c=>c.from("profiles").select("user_id,handle,name,color,city,club").neq("user_id",u.id).order("updated_at",{ascending:false}).limit(20)))||[]).filter(p=>!set.has(p.user_id)).slice(0,3);
+  return rows.length?`<div class="card sv-side"><div class="sv-side-hd"><h2>Athlètes à suivre</h2><button type="button" class="lnk" data-cm="athletes">Voir plus</button></div>${rows.map(p=>`<div class="sv-sg">${avatar(p,"sm")}<div><a href="#communaute/@${esc(p.handle)}" data-ath="${esc(p.handle)}">${esc(p.name)}</a><div class="small muted">${esc([p.city,p.club&&"club "+p.club].filter(Boolean).join(" · ")||"@"+p.handle)}</div></div><button type="button" class="btn small" data-follow="${p.user_id}" data-on="0">Suivre</button></div>`).join("")}</div>`:""; }
+// « Aujourd'hui chez les autres » en bande qui défile, sur téléphone
+async function todayStrip(myId){ const rows=await qs(c=>c.from("shares").select("user_id,plan").neq("user_id",myId).order("updated_at",{ascending:false}).limit(40)); if(!rows||!rows.length) return "";
+  const P=await profilesBy(rows.map(r=>r.user_id));
+  const it=rows.map(r=>{ const pl=clean(r.plan)||{}, w=(pl.weeks||[]).find(x=>x.mon===mondayOf(TODAY)), d=w&&w.days.find(x=>x.date===TODAY), p=P[r.user_id]; if(!p||!d) return null;
+    const done=d.done.length, what=done?d.done.map(s=>s.nom).join(", "):d.items.length?d.items.map(x=>x.nom).join(", "):"Repos";
+    return `<a class="sv-story ${done?"done":""}" href="#communaute/@${esc(p.handle)}" data-ath="${esc(p.handle)}">${avatar(p)}<b>${esc(p.name)}</b><span>${done?"✓ ":""}${esc(what)}</span></a>`; }).filter(Boolean);
+  return it.length?`<div class="sv-strip"><div class="sv-strip-hd">Aujourd’hui chez les autres</div><div class="sv-stories">${it.join("")}</div></div>`:""; }
+function feedStyle(){ if(document.getElementById("svcss")) return; const st=document.createElement("style"); st.id="svcss"; st.textContent=`
+.sv-lay{display:grid;grid-template-columns:270px minmax(0,620px) 300px;gap:22px;align-items:start;justify-content:center}
+.sv-lay>aside{position:sticky;top:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.sv-lay.anaopen{grid-template-columns:minmax(0,1fr)}.sv-lay.anaopen>aside{display:none}.sv-lay.anaopen .sv-feed{max-width:none}
+.sv-feed{display:flex;flex-direction:column;gap:14px;min-width:0}
+.av.xs{width:22px;height:22px;font-size:10px;border:2px solid var(--surface)}.av.md{width:56px;height:56px;font-size:22px}
+.sv-filter{display:flex;gap:6px;flex-wrap:wrap}.sv-filter button{border:1px solid var(--line2);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 14px;font:650 13.5px var(--f);cursor:pointer}
+.sv-filter button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+.sv-card{padding:16px 18px 6px;border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.sv-card .hd{align-items:flex-start}.sv-card .who{flex:1;min-width:0}.sv-card .who a{font-size:15px}
+.sv-card .sub{display:flex;align-items:center;gap:6px;margin-top:2px}.spi svg,.ab svg,.sv-media+.x svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
+.sv-key{font-size:11.5px;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:3px 9px;white-space:nowrap}
+.sv-card h3{margin:12px 0 10px;font-size:22px;line-height:1.15}.sv-card h3 .ttl{all:unset;cursor:pointer;font:inherit}.sv-card h3 .ttl:hover{color:var(--accent);text-decoration:underline}
+.sv-card h3 .ttl:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.sv-stats{display:flex;gap:0;flex-wrap:wrap}.sv-stats div{padding:0 18px;border-left:1px solid var(--line);display:flex;flex-direction:column}.sv-stats div:first-child{padding-left:0;border-left:0}
+.sv-stats span{font-size:12px;color:var(--muted);font-weight:600}.sv-stats b{font-size:20px;font-weight:780;font-stretch:80%;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sv-media{all:unset;display:block;position:relative;margin:14px -18px 0;height:120px;cursor:pointer;background:linear-gradient(180deg,var(--raised),var(--surface));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.sv-media svg{width:100%;height:100%;display:block}.sv-media:focus-visible{outline:2px solid var(--accent)}
+.mr-alt{fill:var(--line2);opacity:.85}.mr-h{fill:none;stroke:var(--bad);stroke-width:1.6;vector-effect:non-scaling-stroke}.mr-p{fill:none;stroke:var(--z2);stroke-width:1.2;opacity:.75;vector-effect:non-scaling-stroke}
+.sv-pts{position:absolute;right:10px;top:8px;font-size:12px;font-weight:700;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:2px 8px;color:var(--ink)}
+.sv-sum{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--ink);min-height:20px;margin-top:12px}
+.ks-av{display:inline-flex}.ks-av .av{margin-left:-6px}.ks-av .av:first-child{margin-left:0}.sv-sum .dot{color:var(--muted)}
+.ks-c{all:unset;cursor:pointer;color:var(--muted)}.ks-c:hover{text-decoration:underline}
+.sv-bar{margin-top:8px!important;padding-top:4px!important;gap:0!important}
+.ab{flex:1;display:inline-flex!important;align-items:center;justify-content:center;gap:7px;border:0!important;background:none!important;border-radius:8px!important;padding:10px 6px!important;font:650 13.5px var(--f)!important;color:var(--muted)!important;cursor:pointer}
+.ab:hover:not(:disabled){background:var(--raised)!important;color:var(--ink)!important}.ab:disabled{opacity:.45;cursor:default}
+.ab svg{width:18px!important;height:18px!important}.kudo.ab[aria-pressed="true"]{color:var(--accent)!important}.kudo.ab[aria-pressed="true"] svg{fill:currentColor}
+.sv-card .ft .anabtn{margin-left:0}.sv-card .anabox{margin:6px -18px 0;padding:14px 18px}
+.sv-me{padding:0;overflow:hidden}.sv-me-hd{display:flex;gap:12px;align-items:center;padding:18px 18px 12px}.sv-me-hd a{font-weight:800;font-size:17px;color:var(--ink);text-decoration:none}
+.sv-cnt{display:grid;grid-template-columns:repeat(3,1fr);padding:0 18px 14px;border-bottom:1px solid var(--line)}.sv-cnt span,.sv-wk-tot span,.sv-last span{display:block;font-size:11.5px;color:var(--muted);font-weight:600}.sv-cnt b{font-size:18px}
+.sv-last{padding:12px 18px;border-bottom:1px solid var(--line);font-size:13.5px}
+.sv-wk{padding:12px 18px 16px}.sv-wk-hd{display:flex;justify-content:space-between;align-items:baseline;font-size:13.5px}.sv-wk-hd span{font-size:12px;color:var(--muted)}
+.sv-week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:66px;margin:10px 0 8px}
+.sv-week div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%}.sv-week i{display:block;width:100%;max-width:18px;border-radius:4px 4px 2px 2px;background:var(--line2)}.sv-week i.on{background:var(--accent)}
+.sv-week span{font-size:11px;color:var(--muted)}.sv-week .today span{color:var(--ink);font-weight:800}
+.sv-wk-tot{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.sv-wk-tot b{font-size:15px}
+.sv-side{padding:16px 18px}.sv-side-hd{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}.sv-side h2{font-size:16px;margin:0}
+.lnk{all:unset;cursor:pointer;color:var(--accent);font-size:13px;font-weight:650}.lnk:hover{text-decoration:underline}
+.sv-rk,.sv-sg{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.sv-rk:first-of-type,.sv-sg:first-of-type{border-top:0}
+.sv-rk .n{width:16px;color:var(--muted);font-variant-numeric:tabular-nums}.sv-rk a,.sv-sg a{flex:1;min-width:0;color:var(--ink);font-weight:650;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-rk span{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}.sv-rk.me a{color:var(--accent)}.sv-sg>div{flex:1;min-width:0}.sv-sg>div a{display:block}
+.sv-strip{display:none}.sv-strip-hd{font-size:13px;font-weight:700;color:var(--muted);margin-bottom:8px}
+.sv-stories{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;padding-bottom:4px;scroll-snap-type:x proximity}.sv-stories::-webkit-scrollbar{display:none}
+.sv-story{flex:none;width:112px;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:12px 8px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);text-decoration:none}
+.sv-story .av{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--line2)}.sv-story.done .av{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--good)}
+.sv-story b{font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sv-story>span:last-child{font-size:11.5px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sv-story.done>span:last-child{color:var(--good)}
+.sv-mebar{display:none}
+@media (max-width:1240px){.sv-lay{grid-template-columns:minmax(0,620px) 300px}.sv-lay>aside.sv-left{display:none}.sv-mebar{display:flex}}
+@media (max-width:900px){.sv-lay{grid-template-columns:minmax(0,1fr)}.sv-lay>aside{display:none}.sv-strip{display:block}
+  .sv-card{padding:14px 14px 4px;border-radius:0;border-left:0;border-right:0;margin:0 -16px}.sv-media{margin:12px -14px 0}.sv-card .anabox{margin:6px -14px 0;padding:12px 14px}
+  .sv-stats div{padding:0 12px}.sv-stats b{font-size:18px}.sv-card h3{font-size:20px}}
+.sv-mebar{align-items:center;gap:12px;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:12px 14px}
+.sv-mebar .t{flex:1;min-width:0}.sv-mebar a{font-weight:800;color:var(--ink);text-decoration:none}.sv-mebar .s{font-size:12.5px;color:var(--muted)}
+.sv-mebar .sv-week{height:40px;width:130px;margin:0;gap:3px}.sv-mebar .sv-week span{display:none}
+@media (max-width:900px){.sv-mebar{margin:0 -16px;border-radius:0;border-left:0;border-right:0}}
+#v-communaute .cmtabs{background:none;padding:0;border-bottom:1px solid var(--line);border-radius:0;gap:2px;display:flex;width:100%;margin:4px 0 16px}
+#v-communaute .cmtabs button{border-radius:0;padding:10px 14px;border-bottom:3px solid transparent;margin-bottom:-1px;background:none;box-shadow:none}#v-communaute .cmtabs button[aria-selected="true"]{border-bottom-color:var(--accent);color:var(--ink)}
+#v-communaute .sv-side h2,#v-communaute .tdf h2{font-size:16px;line-height:1.25;margin:0 0 6px}#v-communaute .lnk{white-space:nowrap}
+.sv-cnt{gap:8px}.sv-cnt span{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-story .av{display:grid;place-items:center;line-height:1;color:#fff;text-decoration:none}
+.sv-stats{flex-wrap:nowrap}.sv-stats div{min-width:0}.ab .lab{white-space:nowrap}
+.sv-filter{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.sv-filter::-webkit-scrollbar{display:none}.sv-filter button{flex:none}
+@media (max-width:900px){.sv-stats div{padding:0 9px;flex:1 1 0}.sv-stats b{font-size:16px}.sv-stats span{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kudo.ab[aria-pressed="true"] .lab{font-size:0}.kudo.ab[aria-pressed="true"] .lab::after{content:"Bravo";font-size:13.5px}
+  .sv-mebar .sv-week{width:110px;height:34px}.sv-mebar .sv-week i{max-width:10px}}
+`; document.head.appendChild(st); }
 async function renderFil(){
-  const u=me(); const ids=await myFollowing(); const all=[...ids,u.id];
-  void all; const acts=await q(c=>c.from("activities").select("*").order("date",{ascending:false}).order("created_at",{ascending:false}).limit(FEEDN))||[];
-  const P=await profilesBy([...new Set(acts.map(a=>a.user_id))]), K=await kudosFor(acts.map(a=>a.id)); await loadDet(acts.map(a=>a.id)); cmtStyle(); await commentsFor(acts.map(a=>a.id));
-  let h=statusCard()+shareAsk();
-  const feed=acts.length?`<div class="cmfeed">${acts.map(a=>actCard(a,P[a.user_id],K)).join("")}</div>${acts.length>=FEEDN?`<p><button type="button" class="btn ghost small" data-more>Afficher plus</button></p>`:""}`:`<p class="small muted">Aucune séance publiée pour l’instant : importe ou saisis une sortie, elle apparaîtra ici.</p>`;
-  const st=profileStats(), mp=P[u.id]||{name:soc().name,color:soc().color,handle:soc().handle};
-  const side=`<div class="card"><div style="display:flex;gap:12px;align-items:center">${avatar(mp)}<div><a href="#communaute/@${esc(mp.handle||"")}" data-ath="${esc(mp.handle||"")}" style="color:var(--ink);font-weight:700;text-decoration:none">${esc(mp.name||"")}</a><div class="small muted">${ids.length} abonnement${ids.length>1?"s":""}</div></div></div>
-    <div class="pstats" style="grid-template-columns:1fr 1fr;margin-top:14px"><div><span>Cette semaine</span><b>${fmtMin(st.week.h)||"0 min"}</b></div><div><span>Points</span><b>${fr(st.pts_week)}</b></div><div><span>Série</span><b>${st.streak} sem.</b></div><div><span>Badges</span><b>${st.badges.length}</b></div></div></div>`;
-  return h+`<div class="cmlay"><div>${feed}</div><aside>${side}${await todayFriends(u.id)}</aside></div>`;
+  const u=me(); const ids=await myFollowing(); feedStyle(); cmtStyle();
+  const acts=await q(c=>{ let x=c.from("activities").select("*"); if(FEEDF==="following") x=x.in("user_id",[...ids,u.id]); else if(FEEDF==="me") x=x.eq("user_id",u.id); return x.order("date",{ascending:false}).order("created_at",{ascending:false}).limit(FEEDN); })||[];
+  const P=await profilesBy([...new Set([...acts.map(a=>a.user_id),u.id])]), K=await kudosFor(acts.map(a=>a.id));
+  await Promise.all([loadDetX(acts.map(a=>a.id)),loadKudoers(K),commentsFor(acts.map(a=>a.id))]);
+  const mp=P[u.id]||{name:soc().name,color:soc().color,handle:soc().handle}, st=profileStats();
+  const filt=`<div class="sv-filter" role="group" aria-label="Filtrer le fil">${[["all","Tout le monde"],["following","Abonnements"],["me","Mes activités"]].map(([k,l])=>`<button type="button" data-ff="${k}" aria-pressed="${FEEDF===k}">${l}</button>`).join("")}</div>`;
+  const mebar=`<div class="sv-mebar">${avatar(mp)}<div class="t"><a href="#communaute/@${esc(mp.handle||"")}" data-ath="${esc(mp.handle||"")}">${esc(mp.name||"")}</a><div class="s">Cette semaine : ${fmtMin(st.week.h)||"0 min"} · ${fr(st.week.km)} km · ${fr(st.pts_week)} pts</div></div>${weekBars()}</div>`;
+  const empty=FEEDF==="following"&&!ids.length?`Tu ne suis encore personne : va dans <button type="button" class="lnk" data-cm="athletes">Athlètes</button> pour trouver tes amis.`:FEEDF==="me"?"Aucune de tes sorties n’est encore publiée : importe ou saisis une sortie.":"Aucune séance publiée pour l’instant : importe ou saisis une sortie, elle apparaîtra ici.";
+  const feed=acts.length?acts.map(a=>actCard(a,P[a.user_id],K)).join("")+(acts.length>=FEEDN?`<p style="text-align:center"><button type="button" class="btn ghost small" data-more>Afficher plus</button></p>`:""):`<div class="card"><p class="small muted" style="margin:0">${empty}</p></div>`;
+  const [me1,strip,today,top,sug]=await Promise.all([meCard(u,ids,mp),todayStrip(u.id),todayFriends(u.id),topCard(u),suggestCard(u,ids)]);
+  return statusCard()+shareAsk()+`<div class="sv-lay"><aside class="sv-left">${me1}</aside><div class="sv-feed">${mebar}${strip}${filt}${feed}</div><aside class="sv-right">${today}${top}${sug}</aside></div>`;
 }
+
 async function suggestHTML(){
   const u=me(), P=soc(), ids=new Set(await myFollowing());
   let rows=await q(c=>{ let x=c.from("profiles").select("user_id,handle,name,color,city,club,stats").neq("user_id",u.id).order("updated_at",{ascending:false}).limit(30); return x; })||[];
@@ -7184,13 +7317,14 @@ function bindCmts(root){ root=root||document;
     const r=await qc(c=>c.from("comments").delete().eq("id",cid)); if(r===null&&CMERR){ toast("Suppression impossible : "+(CMERR.message||"")); return; }
     CMT[id]=(CMT[id]||[]).filter(x=>x.id!==cid); paintCmts(id); }); }
 function paintCmts(id){ const box=document.querySelector(`[data-cmts="${CSS.escape(id)}"]`); if(!box) return; const art=box.closest("article"), a={id,user_id:(box.querySelector("[data-cform]")||{}).dataset?.owner};
-  box.querySelector(".cmt-list").innerHTML=cmtList(a); const n=(CMT[id]||[]).length, cnt=art&&art.querySelector(`[data-cbtn="${CSS.escape(id)}"] span`); if(cnt) cnt.textContent=n?String(n):""; bindCmts(box); }
+  box.querySelector(".cmt-list").innerHTML=cmtList(a); bindCmts(box); paintSum(id); }
 async function follow(uid,on){ const u=me(); if(!u) return;
   const r=await q(c=>on?c.from("follows").insert({follower:u.id,followee:uid}):c.from("follows").delete().eq("follower",u.id).eq("followee",uid));
   if(r===null&&ERR){ toast("Impossible pour l’instant : "+(ERR.message||ERR)); return; }
   VIEWED?openProfile(VIEWED):renderCm(); }
 async function kudo(b){ const u=me(); if(!u) return; const id=b.dataset.kudo, on=b.getAttribute("aria-pressed")!=="true";
-  b.setAttribute("aria-pressed",String(on)); const n=b.querySelector("span"); n.textContent=String(Math.max(0,(+n.textContent||0)+(on?1:-1)));
+  b.setAttribute("aria-pressed",String(on)); const lab=b.querySelector(".lab"); if(lab) lab.textContent=on?"Bravo envoyé":"Bravo";
+  const L=KMAP[id]=(KMAP[id]||[]).filter(x=>x!==u.id); if(on) L.unshift(u.id); paintSum(id);
   await q(c=>on?c.from("kudos").insert({activity_id:id,user_id:u.id}):c.from("kudos").delete().eq("activity_id",id).eq("user_id",u.id)); }
 
 /* ---------- 5. invitation sur Aujourd'hui tant que le profil n'est pas créé ---------- */
@@ -7289,11 +7423,11 @@ function inAthlete(sets,sessions,fn){
 async function openAna(btn){
   const art=btn.closest("article"); if(!art) return; const id=btn.dataset.ana, uid=btn.dataset.uid, name=btn.dataset.name||"";
   // analyse ouverte : le panneau de côté (profil, « Aujourd’hui chez les autres ») s'efface pour laisser toute la largeur
-  const lay=art.closest(".cmlay"), sideOff=()=>{ if(lay) lay.classList.toggle("anaopen",!!lay.querySelector(".anabox")); };
-  let box=art.querySelector(".anabox"); if(box){ box.remove(); btn.setAttribute("aria-expanded","false"); btn.textContent="Voir l’analyse"; sideOff(); return; }
+  const lay=art.closest(".cmlay,.sv-lay"), sideOff=()=>{ if(lay) lay.classList.toggle("anaopen",!!lay.querySelector(".anabox")); };
+  let box=art.querySelector(".anabox"); if(box){ box.remove(); btn.setAttribute("aria-expanded","false"); (btn.querySelector(".lab")||btn).textContent=btn.querySelector(".lab")?"Analyse":"Voir l’analyse"; sideOff(); return; }
   box=document.createElement("div"); box.className="anabox"; box.innerHTML=`<p class="small muted">Chargement de l’analyse…</p>`; art.appendChild(box); sideOff();
   requestAnimationFrame(()=>art.scrollIntoView({block:"start",behavior:"smooth"}));
-  btn.setAttribute("aria-expanded","true"); btn.textContent="Masquer l’analyse";
+  btn.setAttribute("aria-expanded","true"); (btn.querySelector(".lab")||btn).textContent="Masquer l’analyse";
   const u=me(), mine=u&&uid===u.id; let html="";
   try{
     if(mine){ const s=(S.sessions||[]).find(x=>actId(u.id,x)===id); html=s?reviewHTML(s):""; }
