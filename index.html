@@ -3640,20 +3640,56 @@ function deepStats(ser,p,hr,hasP,hasH){
   return o;
 }
 function svgRide(an){
+  // graphique en bandes superposées sur le même axe du temps : repères (montées, blocs), puissance, FC, relief.
+  // chaque courbe a sa propre bande et son échelle lisible, pour ne plus mélanger deux lignes rouges sur le même fond coloré
   const c=an.curve||[]; if(c.length<5) return "";
-  const W=680,H=210,pl=36,pr=36,pt=12,pb=24, n=c.length, x=i=>pl+(W-pl-pr)*i/(n-1);
-  const col=k=>c.map(r=>r[k]), rng=a=>{const v=a.filter(z=>z!=null);return v.length?[Math.min(...v),Math.max(...v)]:null;};
-  const path=(a,lo,hi)=>a.map((v,i)=>v==null?null:`${x(i).toFixed(1)},${(H-pb-(H-pt-pb)*(v-lo)/Math.max(1,hi-lo)).toFixed(1)}`).filter(Boolean).join(" ");
+  const n=c.length, col=k=>c.map(r=>r[k]), rng=a=>{const v=a.filter(z=>z!=null&&z>0);return v.length?[Math.min(...v),Math.max(...v)]:null;};
+  const pw=col(0), hr=col(1), alt=c.map(r=>r[2]), P=rng(pw), Hh=rng(hr), A=(()=>{const v=alt.filter(z=>z!=null);return v.length?[Math.min(...v),Math.max(...v)]:null;})();
+  const hasP=!!(P&&P[1]>0), W=680, pl=60, pr=12, x=i=>pl+(W-pl-pr)*i/Math.max(1,n-1);
+  const climbs=an.climbs||[], blocks=((an.blocks&&an.blocks.list)||[]).filter(b=>b.int==="effort"), reps=(an.blocks&&an.blocks.list)?[]:((an.set&&an.set.reps)||[]);
+  const marks=climbs.length||blocks.length||reps.length;
+  // bandes verticales
+  let y=4; const band={};
+  const rowC=climbs.length?1:0, rowB=blocks.length||reps.length?1:0;
+  if(marks){ band.m=[y,y+12*(rowC+rowB)-4]; y=band.m[1]+14; }
+  if(hasP){ band.p=[y,y+78]; y+=78+18; }
+  if(Hh){ band.h=[y,y+(hasP?66:90)]; y=band.h[1]+18; }
+  if(A){ band.a=[y,y+26]; y+=26; }
+  const H=y+18, yIn=(b,v,lo,hi)=>(b[1]-(b[1]-b[0])*(v-lo)/Math.max(1,hi-lo)).toFixed(1);
+  const line=(a,b,lo,hi)=>a.map((v,i)=>v==null||v<=0?null:x(i).toFixed(1)+","+yIn(b,v,lo,hi)).filter(Boolean).join(" ");
+  const smooth=(a,k)=>a.map((_,i)=>{const s=a.slice(Math.max(0,i-k),i+k+1).filter(v=>v!=null&&v>0);return s.length?s.reduce((p,q)=>p+q,0)/s.length:null;});
+  const lbl=(yy,t,anchor)=>`<text x="${pl-5}" y="${yy}" text-anchor="${anchor||"end"}" dominant-baseline="middle">${t}</text>`;
   let g="";
-  const A=rng(col(2)); if(A){ const pts=path(col(2),A[0]-20,A[1]+20); g+=`<polygon points="${pl},${H-pb} ${pts} ${W-pr},${H-pb}" fill="var(--line)" opacity=".7"/>`; }
-  (an.climbs||[]).forEach(k=>{ g+=`<rect x="${x(Math.min(n-1,k.t))}" y="${pt}" width="${Math.max(2,x(Math.min(n-1,k.t+k.dur))-x(Math.min(n-1,k.t)))}" height="${H-pt-pb}" fill="var(--warn-soft)" opacity=".6"/>`; });
-  ((an.blocks&&an.blocks.list)||[]).filter(b=>b.int==="effort").forEach(b=>{ const bt=b.ti??b.t; g+=`<rect x="${x(Math.min(n-1,bt))}" y="${pt}" width="${Math.max(2,x(Math.min(n-1,bt+b.d/60))-x(Math.min(n-1,bt)))}" height="${H-pt-pb}" fill="${b.res==="ok"?"var(--good-soft)":b.res?"var(--bad-soft)":"var(--accent-soft)"}" opacity=".9"/>`; });
-  ((an.blocks&&an.blocks.list)?[]:(an.set&&an.set.reps)||[]).forEach(r=>{ g+=`<rect x="${x(Math.min(n-1,r.t))}" y="${pt}" width="${Math.max(2,x(Math.min(n-1,r.t+an.set.d/60))-x(Math.min(n-1,r.t)))}" height="${H-pt-pb}" fill="var(--accent-soft)" opacity=".8"/>`; });
-  const P=rng(col(0)); if(P&&P[1]>0) g+=`<polyline points="${path(col(0),0,P[1]*1.05)}" fill="none" stroke="var(--accent)" stroke-width="1.3"/>`;
-  const Hh=rng(col(1)); if(Hh) g+=`<polyline points="${path(col(1),Math.max(60,Hh[0]-10),Hh[1]+5)}" fill="none" stroke="var(--bad)" stroke-width="1.6"/>`;
-  const ticks=[0,.25,.5,.75,1].map(t=>{const i=Math.round((n-1)*t);return `<text x="${x(i)}" y="${H-6}" text-anchor="middle">${fmtMin(i)||"0"}</text>`;}).join("");
-  const leg=`<text x="${pl}" y="10" fill="var(--bad)">— FC${Hh?" "+Hh[0]+"-"+Hh[1]+" bpm":""}</text>${P&&P[1]>0?`<text x="${pl+150}" y="10" fill="var(--accent)">— puissance (moy. 1 min)</text>`:""}${A?`<text x="${W-pr}" y="10" text-anchor="end" fill="var(--muted)">relief ${A[0]}-${A[1]} m</text>`:""}`;
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Profil de la sortie : relief, fréquence cardiaque et puissance" style="font-size:10px;fill:var(--muted)">${g}${ticks}${leg}</svg><p class="small muted" style="margin:0">Zones orangées : montées. ${an.blocks?"Zones vertes : blocs d’effort dans la cible ; rouges : hors cible ; bleues : sans cible.":"Zones bleues : répétitions repérées."}</p>`;
+  // repères : montées (ligne du haut), blocs d'effort ou répétitions (ligne du bas)
+  if(band.m){ const [m0,m1]=band.m, seg=(t,d,yy,h,fill,tt)=>`<rect x="${x(Math.min(n-1,t)).toFixed(1)}" y="${yy}" width="${Math.max(3,x(Math.min(n-1,t+d))-x(Math.min(n-1,t))).toFixed(1)}" height="${h}" rx="2" fill="${fill}"><title>${tt}</title></rect>`;
+    if(rowC) g+=lbl(m0+4,"montées");
+    climbs.forEach(k=>{ g+=seg(k.t,k.dur,m0,8,"var(--warn)",`Montée : ${k.gain} m à ${k.grade} %, ${fmtMin(Math.round(k.dur))||Math.round(k.dur*60)+" s"}`); });
+    const yb=m0+12*rowC; if(rowB){ g+=lbl(yb+4,blocks.length?"blocs":"répét."); 
+      blocks.forEach(b=>{ const bt=b.ti??b.t; g+=seg(bt,b.d/60,yb,8,b.res==="ok"?"var(--good)":b.res?"var(--bad)":"var(--z2)",`Bloc ${b.i||""} : ${b.val!=null?b.val+(b.tg&&b.tg.type==="p"?" W":" bpm"):""}${b.res==="ok"?" dans la cible":b.res==="bas"?" trop bas":b.res==="haut"?" trop haut":""}`); });
+      reps.forEach(r=>{ g+=seg(r.t,an.set.d/60,yb,8,"var(--z2)",`Répétition : ${r.w?r.w+" W":""}${r.hr?" · "+r.hr+" bpm":""}`); }); } }
+  // grille verticale commune (quarts de la sortie) sur toute la hauteur des courbes
+  const top=(band.p||band.h||band.a||[0])[0], bot=(band.a||band.h||band.p||[0,0])[1];
+  [0,.25,.5,.75,1].forEach(t=>{ const xx=x(Math.round((n-1)*t)).toFixed(1); g+=`<line x1="${xx}" x2="${xx}" y1="${top}" y2="${bot}" stroke="var(--line)" stroke-width="1"/>`; });
+  // zones d'effort rappelées en fond très léger, limitées aux bandes des courbes
+  blocks.forEach(b=>{ const bt=b.ti??b.t; const x0=x(Math.min(n-1,bt)), x1=x(Math.min(n-1,bt+b.d/60)); if((x1-x0)>(W-pl-pr)*.5) return;
+    g+=`<rect x="${x0.toFixed(1)}" y="${top}" width="${Math.max(2,x1-x0).toFixed(1)}" height="${bot-top}" fill="${b.res==="ok"?"var(--good-soft)":b.res?"var(--bad-soft)":"var(--accent-soft)"}" opacity=".55"/>`; });
+  // puissance : moyenne 1 min en trait fin, tendance 5 min en trait épais
+  if(band.p){ const b=band.p, hi=Math.ceil(P[1]*1.05/50)*50;
+    [0,.5,1].forEach(t=>{ const v=Math.round(hi*t), yy=yIn(b,v,0,hi); g+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-dasharray="2 3"/>`+lbl(yy,v+" W"); });
+    g+=`<polyline points="${line(pw,b,0,hi)}" fill="none" stroke="var(--z2)" stroke-width="1" opacity=".45"/>`;
+    g+=`<polyline points="${line(smooth(pw,2),b,0,hi)}" fill="none" stroke="var(--z2)" stroke-width="2"/>`; }
+  // FC
+  if(band.h){ const b=band.h, lo=Math.max(60,Math.floor((Hh[0]-5)/10)*10), hi=Math.ceil((Hh[1]+5)/10)*10;
+    [lo,Math.round((lo+hi)/20)*10,hi].forEach(v=>{ const yy=yIn(b,v,lo,hi); g+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-dasharray="2 3"/>`+lbl(yy,v===hi?v+" bpm":v); });
+    g+=`<polyline points="${line(hr,b,lo,hi)}" fill="none" stroke="var(--bad)" stroke-width="1" opacity=".45"/>`;
+    g+=`<polyline points="${line(smooth(hr,2),b,lo,hi)}" fill="none" stroke="var(--bad)" stroke-width="2"/>`; }
+  // relief
+  if(band.a){ const b=band.a, lo=A[0], hi=Math.max(A[1],A[0]+20), pts=alt.map((v,i)=>v==null?null:x(i).toFixed(1)+","+yIn(b,v,lo,hi)).filter(Boolean).join(" ");
+    g+=`<polygon points="${pl},${b[1]} ${pts} ${W-pr},${b[1]}" fill="var(--line2)"/>`+lbl(b[0]+3,A[1]+" m")+lbl(b[1]-3,A[0]+" m"); }
+  const ticks=[0,.25,.5,.75,1].map(t=>{const i=Math.round((n-1)*t);return `<text x="${x(i).toFixed(1)}" y="${H-5}" text-anchor="${t===0?"start":t===1?"end":"middle"}">${fmtMin(i)||"0 min"}</text>`;}).join("");
+  const sw=(c,t,dash)=>`<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px;white-space:nowrap"><span style="display:inline-block;width:14px;height:${dash?8:3}px;border-radius:2px;background:${c}"></span>${t}</span>`;
+  const legend=`<div class="small muted" style="display:flex;flex-wrap:wrap;row-gap:4px;margin:2px 0 6px">${hasP?sw("var(--z2)","Puissance (W)"):""}${Hh?sw("var(--bad)","FC (bpm)"):""}${A?sw("var(--line2)","Relief",1):""}${climbs.length?sw("var(--warn)","Montées",1):""}${blocks.length?sw("var(--good)","Bloc dans la cible",1)+sw("var(--bad)","Bloc hors cible",1):""}${reps.length?sw("var(--z2)","Répétition repérée",1):""}</div>`;
+  return legend+`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Profil de la sortie : montées et blocs, puissance, fréquence cardiaque et relief" style="font-size:10px;fill:var(--muted)">${g}${ticks}</svg><p class="small muted" style="margin:2px 0 0">Trait fin : valeur minute par minute ; trait épais : tendance sur 5 min.${marks?" Survole une montée ou un bloc pour son détail.":""}</p>`;
 }
 function zoneBars(vals,labels,colors){
   const t=vals.reduce((a,b)=>a+b,0)||1;
