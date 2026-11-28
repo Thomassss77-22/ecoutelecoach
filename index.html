@@ -2534,7 +2534,7 @@ function renderWeek(){
   const rows=W.days.map(d=>{
     if(d.past&&d.main.id!=="RACE"){ const dn=d.done.map(x=>esc((LIB[x.id]||{}).nom||x.id)+" · "+fmtMin(+x.dur||0)+(x.rpe!==""&&x.rpe!=null?" · RPE "+x.rpe:"")).join("<br>");
       return `<tr class="past" style="opacity:.6"><td><b>${DAYS[d.i]}</b><br><span class="muted small">${fmtD(d.date)}</span><br><span class="small muted">jour passé</span></td>
-      <td>${dn?"<span class='tag'>fait</span><br>"+dn:"<span class='muted'>Rien d’enregistré</span>"}</td><td class="num">${d.dur?fmtMin(d.dur):"—"}</td><td class="small" colspan="3">${dn?"":"<span class='muted'>Rien d’enregistré : la séance n’est pas reportée. Si tu t’es entraîné, ajoute la séance dans Suivi.</span>"}</td></tr>`; }
+      <td>${dn?"<span class='tag'>fait</span><br>"+dn:"<span class='muted'>Rien d’enregistré</span>"}${(()=>{ try{ const k=typeof dayCompliance==="function"?dayCompliance(d.date):null; return k?`<br><span class="cpchip ${k.c}">${esc(k.t)}</span>`:""; }catch(e){ return ""; } })()}</td><td class="num">${d.dur?fmtMin(d.dur):"—"}</td><td class="small" colspan="3">${dn?"":"<span class='muted'>Rien d’enregistré : la séance n’est pas reportée. Si tu t’es entraîné, ajoute la séance dans Suivi.</span>"}</td></tr>`; }
     const s=LIB[d.main.id]||{};const nom=d.main.id==="RACE"?"Course : "+d.main.race.name:dispName(d.main.id);
     const fixed=d.main.id==="RACE"; const ch=dayCHO(d);
     const pin=(S.pins||{})[d.date]||{}, mod=!!(pin.id||(pin.add||[]).length||pin.noGym);
@@ -2591,7 +2591,7 @@ function renderMonth(){
       else {const ex=daySessions(d).slice(1).map(x=>`<span>${sicoH(x.id)}${esc(ABR[x.id]||LIB[x.id].nom)}</span><span class="lbl muted">${fmtMin(x.dur)}</span>`).join("");
         body=d.main.id==="R0"?`<span class="muted">Repos</span>${ex}`:`<span class="${s.key?"k":""}">${sicoH(d.main.id)}${esc(ABR[d.main.id]||s.nom)}</span><span class="lbl muted">${fmtMin(d.dur)}</span>${ex}`;
         if(inM){plan+=d.dur+(d.gymDur||0)+(d.upDur||0); if(s.key) keys++;}}
-      html+=`<button type="button" class="mcell${inM?"":" out"}${d.past?" past":""}${d.date===TODAY?" today":""}" data-mw="${mon}" title="${esc(fmtD(d.date)+" · "+(d.main.id==="RACE"?d.main.race.name:d.past?"jour passé":s.nom||""))}"><span class="n">${+d.date.slice(8)}</span>${body}</button>`;});
+      html+=`<button type="button" class="mcell${inM?"":" out"}${d.past?" past":""}${d.date===TODAY?" today":""}" data-mw="${mon}" data-d="${d.date}" title="${esc(fmtD(d.date)+" · "+(d.main.id==="RACE"?d.main.race.name:d.past?"jour passé":s.nom||""))}"><span class="n">${+d.date.slice(8)}</span>${body}</button>`;});
   }
   document.getElementById("moGrid").innerHTML=html+"</div>";
   document.getElementById("moSummary").innerHTML=(done?`<span class="chip good">Fait : ${fmtMin(done)}</span>`:"")+(plan?`<span class="chip">Prévu : ${fmtMin(plan)}</span><span class="chip">${keys} séance(s) clé(s) à venir</span>`:"")+rc.map(r=>`<span class="chip bad">🏁 ${esc(r.name)} (${esc(r.prio)}) · ${fmtD(r.date)}</span>`).join("");
@@ -3216,8 +3216,8 @@ function showLogin(mode){
   const o=document.getElementById("login"); if(!o) return; o.hidden=false; document.documentElement.classList.add("locked");
   const reset=mode==="reset", up=mode==="signup";
   document.getElementById("lgTitle").textContent=reset?"Nouveau mot de passe":up?"Créer ton compte":"Connexion";
-  document.getElementById("lgSub").textContent=reset?"Choisis un nouveau mot de passe pour ton compte.":"Ton plan, tes séances et tes analyses, sauvegardés automatiquement et retrouvés sur tous tes appareils.";
-  document.getElementById("lgEmailRow").hidden=reset; document.getElementById("lgRemRow").hidden=reset; document.getElementById("lgRem").checked=remember(); document.getElementById("lgSwitch").hidden=reset; document.getElementById("lgForgot").hidden=reset||up;
+  document.getElementById("lgSub").textContent=reset?"Choisis un nouveau mot de passe pour ton compte.":up?"Ton plan, tes séances et tes analyses, sauvegardés automatiquement et retrouvés sur tous tes appareils.":"Site privé entre amis : connecte-toi avec le compte que l’administrateur t’a créé. Ton plan, tes séances et tes analyses te suivent sur tous tes appareils.";
+  document.getElementById("lgEmailRow").hidden=reset; document.getElementById("lgRemRow").hidden=reset; document.getElementById("lgRem").checked=remember(); document.getElementById("lgSwitch").hidden=reset||!up; // site privé : pas d'inscription libre document.getElementById("lgForgot").hidden=reset||up;
   document.getElementById("lgGo").textContent=reset?"Enregistrer le mot de passe":up?"Créer mon compte":"Se connecter";
   document.getElementById("lgSwitch").innerHTML=up?`Déjà un compte ? <button type="button" class="linkbtn" data-lg="login">Se connecter</button>`:`Pas encore de compte ? <button type="button" class="linkbtn" data-lg="signup">Créer un compte</button>`;
   document.getElementById("lgPass").autocomplete=up||reset?"new-password":"current-password";
@@ -3267,7 +3267,7 @@ async function dataImport(f){ const m=document.getElementById("dataMsg");
   }catch(e){ m.textContent="Ce fichier n’est pas une copie de données Écoute le Coach."; } }
 setTimeout(()=>{ if(!(window.claude&&typeof window.claude.use==="function")) document.documentElement.classList.add("standalone"); },1500);
 // nouvelle version publiée : le navigateur garde la page en cache ~10 min ; on vérifie et on propose de recharger
-const BUILD="20261128235419";
+const BUILD="20261129001923";
 // nouvelle version : on lit le petit fichier version.json (quelques octets) au lieu de retélécharger toute la page.
 // À chaque publication, mettre la même valeur dans BUILD (ici) et dans version.json.
 let lastUpdCheck=0;
@@ -4132,7 +4132,7 @@ function reviewHTML(sx){
   parts.push(R.next[0]||(hardNow?"Récupère : pas de séance dure dans les 48 h.":"La suite du plan peut se dérouler normalement."));
   const brief=parts.join(" ");
   return `<div class="stack" style="gap:10px">
-    <div class="row" style="justify-content:space-between"><b>Analyse : ${esc(sx.id==="RACE"?"Course":L.nom||sx.id)} · ${fmtD(sx.date)}</b>${R.score!=null?`<span class="chip ${R.score>=80?"good":R.score>=55?"warn":"bad"}">Réussite ${R.score} %</span>`:""}</div>
+    <div class="row rvhead" style="justify-content:space-between"><b>Analyse : ${esc(sx.id==="RACE"?"Course":L.nom||sx.id)} · ${fmtD(sx.date)}</b>${R.score!=null?`<span class="chip ${R.score>=80?"good":R.score>=55?"warn":"bad"}">Réussite ${R.score} %</span>`:""}<div class="rvs"><span>Durée <b>${fmtMin(+sx.dur||0)}</b></span>${sm.km||sx.km?`<span>Distance <b>${fx(sm.km||sx.km,1)} km</b></span>`:""}${sm.gain?`<span>D+ <b>${sm.gain} m</b></span>`:""}${sx.np?`<span>NP <b>${sx.np} W</b></span>`:""}${sx.hr?`<span>FC moy. <b>${sx.hr} bpm</b></span>`:""}${sx.rpe!==""&&sx.rpe!=null?`<span>RPE <b>${sx.rpe}</b>${sx.rpeEst?" (estimé)":""}</span>`:""}</div></div>
     <div class="alert" style="background:var(--accent-soft)"><b>En bref</b>${esc(brief)}</div>
     <div class="row" style="gap:6px;align-items:stretch">${tiles}</div>
     ${svgRide(an,(L.nom||"Sortie")+" · "+parse(sx.date).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"}),S.sessions.includes(sx)?rawKey(sx):null)}
@@ -8060,6 +8060,139 @@ window.renderProgression=function(){ const box=document.getElementById("progOut"
   box.innerHTML=parts.join("");
 };
 }catch(e){ console.warn("v11",e); } })();
+</script>
+
+<style id="v12css">
+/* ---------- v12 : ergonomie inspirée de WHOOP, Oura, TrainingPeaks, Strava et des règles d'Apple ---------- */
+/* cadrans du jour (WHOOP / Oura : l'essentiel en haut, le détail un geste plus loin) */
+.v12day{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 14px}
+.v12dial{display:flex;align-items:center;gap:12px;min-height:84px;padding:12px 14px;border-radius:var(--r-l,16px);background:var(--surface);border:1px solid var(--line);box-shadow:var(--sh1);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.v12dial:hover{box-shadow:var(--sh2);transform:translateY(-1px)}
+.v12dial:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.v12dial svg{flex:none;width:56px;height:56px}
+.v12dial .k{display:block;font-size:12px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.v12dial .v{display:block;font-size:19px;font-weight:800;line-height:1.15;margin-top:2px;font-stretch:88%}
+.v12dial .s{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.3}
+.v12dial.todo{border-color:color-mix(in srgb,var(--warn) 55%,var(--line));background:color-mix(in srgb,var(--warn) 7%,var(--surface))}
+@media (max-width:980px){.v12day{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:420px){.v12day{gap:8px}.v12dial{padding:10px;gap:8px;min-height:76px}.v12dial svg{width:44px;height:44px}.v12dial .v{font-size:16px}.v12dial .s{font-size:12px}}
+/* profil de séance de l'accueil : moins de vide */
+#todayOut .hero .profile-wrap svg.profile{height:84px}
+/* conformité au plan (TrainingPeaks) : vert ± 20 %, jaune 50-79 % ou 121-150 %, orange au-delà, rouge manqué, gris hors plan */
+.mcell.cp{box-shadow:inset 0 3px 0 var(--cpc)}
+.mcell.cp-g{--cpc:var(--good)}.mcell.cp-y{--cpc:#c99400}.mcell.cp-o{--cpc:#e0662e}.mcell.cp-r{--cpc:var(--bad)}.mcell.cp-n{--cpc:var(--muted)}
+.mcell .cpl{display:block;font-size:11px;font-weight:700;margin-top:3px;color:color-mix(in srgb,var(--cpc) 80%,var(--ink))}
+.cpchip{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--cpc) 14%,transparent);color:color-mix(in srgb,var(--cpc) 75%,var(--ink));margin-top:4px}
+.cpchip.cp-g{--cpc:var(--good)}.cpchip.cp-y{--cpc:#c99400}.cpchip.cp-o{--cpc:#e0662e}.cpchip.cp-r{--cpc:var(--bad)}.cpchip.cp-n{--cpc:var(--muted)}
+.v12leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);margin:10px 4px 0}
+.v12leg i{display:inline-block;width:14px;height:4px;border-radius:2px;background:var(--cpc);margin-right:6px;vertical-align:3px}
+.v12leg .cp-g{--cpc:var(--good)}.v12leg .cp-y{--cpc:#c99400}.v12leg .cp-o{--cpc:#e0662e}.v12leg .cp-r{--cpc:var(--bad)}.v12leg .cp-n{--cpc:var(--muted)}
+#weekTable tr.past{opacity:1!important}#weekTable tr.past td{color:color-mix(in srgb,var(--ink) 70%,transparent)}
+/* sorties : toute la carte s'ouvre (Strava), bandeau résumé qui reste en haut de l'analyse */
+.sess{cursor:pointer}.sess .act,.sess .open{cursor:auto}
+.sess:hover{background:color-mix(in srgb,var(--ink) 3%,transparent)}
+.rvhead{position:sticky;top:0;z-index:4;background:var(--surface);padding:10px 0 8px;margin-top:-4px;border-bottom:1px solid var(--line);flex-wrap:wrap;gap:6px 12px}
+.rvhead .rvs{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted);width:100%}
+.rvhead .rvs b{color:var(--ink);font-weight:750}
+@media (max-width:760px){.rvhead{top:0}}
+/* sous-onglets : rien de caché, libellés courts sur téléphone (Apple : éviter les onglets qui débordent) */
+.subtabs{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.subtabs::-webkit-scrollbar{display:none}
+.subtabs .sh{display:none}
+@media (max-width:640px){.subtabs [data-short] .lg{display:none}.subtabs [data-short] .sh{display:inline}.subtabs [role=tab]{padding-left:10px;padding-right:10px}}
+/* zones tactiles d'au moins 44 px sur écran tactile (Apple : 44 × 44 points) */
+.card.v2-rev{overflow:clip}
+@media (pointer:coarse),(max-width:760px){
+  .v3s button{min-height:36px}
+  .btn,.btn.small,.subtabs [role=tab],nav.tabs button,.iconbtn,select,input[type=number],input[type=text],input[type=email],input[type=password],input[type=date],input[type=time]{min-height:44px!important}
+  button.ci-more,.v4foldbtn{min-height:44px!important;display:inline-flex;align-items:center}
+  .iconbtn{min-width:44px}
+  .seg button,.rate button{min-height:40px}
+}
+/* écran de connexion d'un site privé */
+.login .lgprivate{font-size:13px;color:var(--muted);margin:2px 0 0}
+</style>
+<script id="v12js">
+(function(){ try{
+const $=(s,r=document)=>r.querySelector(s);
+/* ---------- conformité au plan, jour par jour (codes couleur de TrainingPeaks) ---------- */
+let CPC={}, CPT=0;
+function dayCompliance(date){
+  if(!date||date>=TODAY) return null;
+  if(Date.now()-CPT>1500){ CPC={}; CPT=Date.now(); }
+  const mon=mondayOf(date); let R=CPC[mon];
+  if(R===undefined){ try{ R=weekReport(mon).rows; }catch(e){ R=null; } CPC[mon]=R; }
+  if(!R) return null; const r=R.find(x=>x.d.date===date); if(!r) return null;
+  const pl=r.d.main&&r.d.main.id, plG=(LIB[pl]||{}).sport==="muscu", done=r.done.filter(s=>plG||sessSport(s)!=="muscu"), min=done.reduce((a,s)=>a+(+s.dur||0),0);
+  if(pl==="R0"||!pl) return done.length?{c:"cp-n",t:"hors plan"}:null;
+  if(pl==="RACE") return done.length?{c:"cp-g",t:"course faite"}:{c:"cp-r",t:"non enregistrée"};
+  // « manquée » seulement si l'appli avait vraiment affiché ce plan ce jour-là (sinon le plan est reconstruit avec les réglages d'aujourd'hui)
+  if(!done.length) return (S.planLog||{})[date]?{c:"cp-r",t:"manquée"}:null;
+  const p=+r.d.dur||0, q=p?min/p:1;
+  if(r.st&&r.st[0]==="warn") return {c:"cp-o",t:"plus dur que prévu"};
+  const pct=Math.round(q*100);
+  return q>=.8&&q<=1.2?{c:"cp-g",t:"conforme · "+pct+" %"}:(q>=.5&&q<=1.5)?{c:"cp-y",t:pct+" % du prévu"}:{c:"cp-o",t:pct+" % du prévu"};
+}
+window.dayCompliance=dayCompliance;
+const LEG=`<div class="v12leg" aria-label="Légende de conformité"><span class="cp-g"><i></i>conforme (± 20 %)</span><span class="cp-y"><i></i>50-79 % ou 121-150 %</span><span class="cp-o"><i></i>très loin du prévu ou plus dur</span><span class="cp-r"><i></i>manquée</span><span class="cp-n"><i></i>hors plan</span></div>`;
+const oldMonth=window.renderMonth;
+if(typeof oldMonth==="function"&&!oldMonth.v12){ const w=function(){ const r=oldMonth.apply(this,arguments);
+    try{ document.querySelectorAll("#moGrid .mcell.past[data-d]").forEach(c=>{ const k=dayCompliance(c.dataset.d); if(!k) return; c.classList.add("cp",k.c); const s=document.createElement("span"); s.className="cpl"; s.textContent=k.t; c.appendChild(s); c.title+=" · "+k.t; });
+      const g=$("#moGrid"); if(g&&!g.querySelector(".v12leg")) g.insertAdjacentHTML("beforeend",LEG); }catch(e){ console.warn("v12 mois",e); }
+    return r; }; w.v12=true; window.renderMonth=w; }
+
+/* ---------- cadrans du jour en haut de l'accueil ---------- */
+function ring(p,col,txt){ const r=22,c=2*Math.PI*r,v=Math.max(0,Math.min(1,p||0));
+  return `<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="${r}" fill="none" stroke="var(--line)" stroke-width="6"/>${v>0?`<circle cx="28" cy="28" r="${r}" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(c*v).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 28 28)"/>`:""}<text x="28" y="32.5" text-anchor="middle" font-size="13" font-weight="800" fill="var(--ink)">${txt}</text></svg>`; }
+function filled(c){ return !!c&&["sleep","sleepq","sore","hrv","rhr","stress"].some(k=>c[k]!==""&&c[k]!=null&&c[k]!==undefined); }
+function dayDials(){
+  const mon=mondayOf(TODAY), idx=diff(mon,TODAY); let W=null; try{ W=buildWeek(mon); }catch(e){}
+  const out=[];
+  // 1. forme du jour (check-in)
+  const ci=S.checkins[TODAY]||{};
+  if(filled(ci)){ let R=readiness(ci,TODAY); if(ci.cardiac==="1"||ci.ill==="below"||ci.pain==="sharp") R={lvl:"bad",label:"Feu rouge",why:["signal de sécurité déclaré"]};
+    const col=R.lvl==="good"?"var(--good)":R.lvl==="warn"?"var(--warn)":"var(--bad)", p=R.lvl==="good"?1:R.lvl==="warn"?.6:.25;
+    out.push(`<button type="button" class="v12dial" data-go="ci">${ring(p,col,R.lvl==="good"?"✓":"!")}<span><span class="k">Forme</span><span class="v">${esc(R.label)}</span><span class="s">${esc(R.why&&R.why.length?R.why[0]:"aucun signal de fatigue")}</span></span></button>`); }
+  else out.push(`<button type="button" class="v12dial todo" data-go="ci">${ring(0,"var(--warn)","?")}<span><span class="k">Forme</span><span class="v">Check-in à faire</span><span class="s">30 secondes pour adapter la séance</span></span></button>`);
+  // 2. séance du jour
+  if(W){ const d=W.days[idx], id=d&&d.main&&d.main.id, done=sessionsOn(TODAY).filter(s=>s.id!=="R0"&&(+s.dur||0)>0), dm=done.reduce((a,s)=>a+(+s.dur||0),0);
+    const nom=id==="RACE"?"Course":id==="R0"||!id?"Repos":(typeof dispName==="function"?dispName(id):(LIB[id]||{}).nom||id), dur=+d.dur||0;
+    const p=done.length?1:0, col=done.length?"var(--good)":(LIB[id]||{}).key?"var(--accent)":"var(--v4-1,#2a78d6)";
+    out.push(`<button type="button" class="v12dial" data-go="seance">${ring(dur?Math.min(1,dm/dur):p,col,done.length?"✓":dur?fmtMin(dur).replace(" ",""):"—")}<span><span class="k">Séance du jour</span><span class="v">${esc(nom)}</span><span class="s">${done.length?"faite · "+fmtMin(dm):id==="R0"||!id?"récupération":((LIB[id]||{}).key?"séance clé · ":"")+(dur?fmtMin(dur):"")}</span></span></button>`);
+    // 3. semaine
+    const plan=(+W.total||0)+(+W.upTot||0), wd=(S.sessions||[]).filter(s=>s.date>=mon&&s.date<=addDays(mon,6)).reduce((a,s)=>a+(+s.dur||0),0);
+    const kd=(S.sessions||[]).filter(s=>s.date>=mon&&s.date<=addDays(mon,6)&&isKeyLog(s)).length, kp=W.keysPlanned||0, pct=plan?wd/plan:0;
+    out.push(`<button type="button" class="v12dial" data-go="semaine">${ring(pct,"var(--v4-1,#2a78d6)",Math.round(pct*100)+"%")}<span><span class="k">Semaine</span><span class="v">${fmtMin(wd)} / ${fmtMin(plan)}</span><span class="s">${kp?kd+" séance(s) clé(s) sur "+kp:"pas de séance clé prévue"} · ${esc(PHL[W.phase]||"")}${W.deload?" allégée":""}</span></span></button>`); }
+  // 4. progression (intervals.icu : la tendance, pas une valeur isolée)
+  let prog=null; try{ const R=(S.sessions||[]).filter(x=>x.an&&sessSport(x)==="velo");
+    const avg=(a,b)=>{ const E=R.filter(x=>x.date>a&&x.date<=b).map(x=>window.climbEff?window.climbEff(x):null).filter(Boolean); return E.length?E.reduce((s,e)=>s+e.v*e.min,0)/E.reduce((s,e)=>s+e.min,0):null; };
+    const a=avg(addDays(TODAY,-28),TODAY), b=avg(addDays(TODAY,-56),addDays(TODAY,-28)); if(a&&b) prog=(a/b-1)*100; }catch(e){}
+  out.push(`<button type="button" class="v12dial" data-go="prog">${ring(prog==null?0:Math.min(1,.5+prog/20),prog==null?"var(--line2)":prog>=1?"var(--good)":prog<=-3?"var(--warn)":"var(--muted)",prog==null?"—":Math.abs(prog)<.5?"0":(prog>=0?"+":"−")+Math.abs(Math.round(prog)))}<span><span class="k">Progression</span><span class="v">${prog==null?"Ma progression":prog>=1?"En progrès":prog<=-3?"En baisse":"Stable"}</span><span class="s">${prog==null?"montées, seuil aérobie, qualités":"efficacité en montée, 4 sem. vs 4 d’avant (%)"}</span></span></button>`);
+  return `<div class="v12day" id="v12day" role="group" aria-label="Ta journée en un coup d’œil">${out.join("")}</div>`;
+}
+function mountDials(){ const out=$("#todayOut"); if(!out) return; const old=$("#v12day"); if(old) old.remove(); const hero=out.querySelector(".hero"); if(!hero) return;
+  // au-dessus de la grille de l'accueil (et non dedans), pour garder sa mise en page
+  (out.closest(".today")||out).insertAdjacentHTML("beforebegin",dayDials());
+  document.querySelectorAll("#v12day [data-go]").forEach(b=>b.onclick=()=>{ const g=b.dataset.go;
+    if(g==="ci"){ const c=$("#ciCard"); if(c){ c.open=true; c.scrollIntoView({behavior:"smooth",block:"start"}); const f=c.querySelector("input,select,button"); if(f) setTimeout(()=>f.focus({preventScroll:true}),400); } }
+    else if(g==="seance") hero.scrollIntoView({behavior:"smooth",block:"start"});
+    else if(g==="semaine"){ location.hash="semaine"; show("semaine"); }
+    else if(g==="prog"){ location.hash="suivi"; show("suivi"); setSub("suivi","progression"); try{ renderProgression(); }catch(e){} } }); }
+const oldToday=window.renderToday;
+if(typeof oldToday==="function"&&!oldToday.v12){ const w=function(){ const r=oldToday.apply(this,arguments); try{ mountDials(); }catch(e){ console.warn("v12 cadrans",e); } return r; }; w.v12=true; window.renderToday=w; }
+
+/* ---------- sorties : un clic sur la carte ouvre l'analyse ---------- */
+document.addEventListener("click",e=>{ const card=e.target.closest&&e.target.closest("#sessList .sess, .sesslist .sess, .sess"); if(!card) return;
+  if(e.target.closest("button,input,select,textarea,a,label,.open,details,summary")) return; const b=card.querySelector("[data-an]"); if(b) b.click(); });
+
+/* ---------- sous-onglets : libellés courts sur téléphone, onglet actif toujours visible ---------- */
+const SHORT={sorties:"Sorties",forme:"Forme",niveau:"Niveau",progression:"Progression",tests:"Tests",calendrier:"Calendrier",phases:"Phases",biblio:"Séances",zones:"Zones"};
+document.querySelectorAll(".subtabs [data-sub]").forEach(b=>{ const k=b.dataset.sub; if(!SHORT[k]||b.dataset.short) return; const badge=b.querySelector(".badge"); const txt=[...b.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim(); if(!txt||txt===SHORT[k]) return;
+  b.dataset.short=SHORT[k]; [...b.childNodes].filter(n=>n.nodeType===3).forEach(n=>n.remove()); b.insertAdjacentHTML("afterbegin",`<span class="lg">${esc(txt)}</span><span class="sh">${esc(SHORT[k])}</span>`); if(badge) b.appendChild(badge); });
+const oldSub=window.setSub; if(typeof oldSub==="function"&&!oldSub.v12){ const w=function(view,k){ const r=oldSub.apply(this,arguments); try{ const a=document.querySelector(`#v-${view} .subtabs [aria-selected="true"]`); if(a&&a.scrollIntoView) a.scrollIntoView({block:"nearest",inline:"nearest"}); }catch(e){} return r; }; w.v12=true; window.setSub=w; }
+
+try{ renderToday(); renderMonth(); }catch(e){}
+}catch(err){ console.warn("v12",err); } })();
 </script>
 
 </body>
