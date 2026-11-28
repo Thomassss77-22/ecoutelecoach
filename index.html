@@ -2646,8 +2646,11 @@ function renderLib(){
 
 /* ---------- rendu : suivi ---------- */
 // PMC (Banister / Coggan) sur la charge sRPE quotidienne : CTL 42 j, ATL 7 j, TSB = CTL − ATL de la veille
+// forme de fond, fatigue et fraîcheur : sports d'endurance seulement. La musculation n'entretient pas l'endurance, et aucun coefficient validé ne permet
+// de la convertir dans la même échelle : elle reste comptée dans la charge de la semaine, et son effet sur les jambes est géré par le planificateur.
+const pmcLoad=s=>sessSport(s)==="muscu"?0:(+s.dur||0)*(s.rpe===""||s.rpe==null?3:+s.rpe);
 function pmc(upto){ if(!S.sessions.length) return null; const first=S.sessions.map(s=>s.date).sort()[0]; if(first>upto) return null;
-  const by={}; S.sessions.forEach(s=>{by[s.date]=(by[s.date]||0)+(+s.dur||0)*(s.rpe===""||s.rpe==null?3:+s.rpe);});
+  const by={}; S.sessions.forEach(s=>{by[s.date]=(by[s.date]||0)+pmcLoad(s);});
   const span=diff(first,upto); if(span<21) return null;
   const seed=[...Array(14)].reduce((a,_,i)=>a+(by[addDays(first,i)]||0),0)/14; // départ à la charge moyenne des 2 premières semaines, pas à zéro
   let ctl=seed,atl=seed,d=first,ctl28=null; const kc=1-Math.exp(-1/42), ka=1-Math.exp(-1/7), d28=addDays(upto,-28);
@@ -2785,7 +2788,7 @@ function renderSuivi(){
   const wLab=ws.map(m=>parse(m).toLocaleDateString("fr-FR",{day:"numeric",month:"numeric"})), both=sportProfile()==="mixte"||(sportProfile()==="velo"&&runActive());
   document.getElementById("loadChart").innerHTML=svgBars(ws.map(m=>weekLoad(m)),wLab,both?ws.map(m=>weekLoad(m,"course")):null,420)+(both?`<p class="small muted">Partie orange : la course à pied. Une seule charge pour les deux sports (minutes × RPE, méthode de Foster), car c’est le seul indicateur commun validé.</p>`:"");
   try{renderRunLoad(ws,wLab);}catch(e){console.error(e);}
-  document.getElementById("loadNote").textContent="Charge = minutes × RPE de séance (méthode de Foster). Barre foncée = semaine en cours. RPE manquant compté à 3. Forme de fond, fatigue et fraîcheur : moyennes pondérées de la charge quotidienne sur 42 et 7 jours (modèle de Banister, comme le PMC de TrainingPeaks), en unités de charge et non en TSS. Ce sont des repères de tendance : aucun seuil n’est validé pour prédire une blessure ou une méforme.";
+  document.getElementById("loadNote").textContent="Charge = minutes × RPE de séance (méthode de Foster). Barre foncée = semaine en cours. RPE manquant compté à 3. Forme de fond, fatigue et fraîcheur : moyennes pondérées de la charge quotidienne de vélo et de course à pied (musculation exclue) sur 42 et 7 jours (modèle de Banister, comme le PMC de TrainingPeaks), en unités de charge et non en TSS. Ce sont des repères de tendance : aucun seuil n’est validé pour prédire une blessure ou une méforme.";
   const pm=pmc(TODAY), pk=(k,v,sm,cls)=>`<div class="kpi static ${cls||""}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sm}</div></div>`;
   document.getElementById("pmcKpi").innerHTML=pm?pk("Forme de fond",Math.round(pm.ctl),(pm.ctl28!=null?(pm.ctl>=pm.ctl28?"+":"")+Math.round(pm.ctl-pm.ctl28)+" sur 4 semaines":"charge chronique, 42 j"))
     +pk("Fatigue",Math.round(pm.atl),"charge aiguë, 7 j"+(pm.short?" · historique < 6 semaines : valeurs approximatives":""))
@@ -5943,7 +5946,7 @@ function renderSeasonV4(){ const host=document.getElementById("seasonStrip"); if
   const tb=document.getElementById("seasonTable"); if(tb&&!tb.dataset.v4){ tb.dataset.v4=1; tb.addEventListener("click",e=>{ if(e.target.closest("select,button,input,label,.v3s,.cs")) return; const w=e.target.closest(".phw"); if(w) w.classList.toggle("open"); }); }
   const wcard=tb&&tb.closest(".card"); if(wcard&&!wcard.querySelector(".v4hint")){ const p=document.createElement("p"); p.className="v4hint"; p.textContent="Touche une semaine pour changer son type (examens, voyage, maladie…)."; const h=wcard.querySelector("h2"); if(h) h.after(p); } }
 /* ---------- Suivi : forme ---------- */
-function pmcSeries(days){ const by={}; (S.sessions||[]).forEach(s=>{ by[s.date]=(by[s.date]||0)+(+s.dur||0)*(s.rpe===""||s.rpe==null?3:+s.rpe); });
+function pmcSeries(days){ const by={}; (S.sessions||[]).forEach(s=>{ by[s.date]=(by[s.date]||0)+pmcLoad(s); });
   const dates=Object.keys(by).sort(); if(!dates.length) return null; const first=dates[0]; if(diff(first,TODAY)<28) return null;
   const seed=[...Array(14)].reduce((a,_,i)=>a+(by[addDays(first,i)]||0),0)/14; let ctl=seed,atl=seed; const kc=1-Math.exp(-1/42),ka=1-Math.exp(-1/7), out=[];
   for(let d=first;d<=TODAY;d=addDays(d,1)){ const L=by[d]||0; ctl+=(L-ctl)*kc; atl+=(L-atl)*ka; out.push([d,ctl,atl]); }
