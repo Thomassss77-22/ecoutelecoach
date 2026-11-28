@@ -3104,6 +3104,8 @@ function fixLapMapped(){ const lim=addDays(mondayOf(TODAY),-7);
 function save(){
   // stockage léger : la courbe minute par minute n'est gardée que pour les 40 séances les plus récentes
   const withC=S.sessions.filter(x=>x.an&&x.an.curve).sort((a,b)=>a.date<b.date?1:-1); withC.slice(40).forEach(x=>{delete x.an.curve;});
+  // série fine (toutes les 10 s) : 15 séances les plus récentes seulement
+  S.sessions.filter(x=>x.an&&x.an.fine).sort((a,b)=>a.date<b.date?1:-1).slice(15).forEach(x=>{delete x.an.fine;});
   try{localStorage.setItem(LSK,JSON.stringify(S));}catch(e){}
   if(typeof lastLocalSave!=="undefined") lastLocalSave=Date.now();
   clearTimeout(saveTimer); saveTimer=setTimeout(flush,700);
@@ -3637,9 +3639,135 @@ function deepStats(ser,p,hr,hasP,hasH){
   const B=60, sr=[]; for(let i=0;i<n;i+=B){ const sl=(a,f)=>{const v=a.slice(i,i+B).filter(x=>x!=null&&(f?x>0:true));return v.length?mean(v):null;};
     sr.push([hasP?Math.round(sl(p.map(x=>x||0))):null, hasH?Math.round(sl(hr,1)):null, hasA?Math.round(sl(alt)):null, hasS?Math.round((sl(spd)||0)*3.6):null]); }
   o.curve=sr;
+  // série fine (1 point toutes les 10 s) pour le graphique détaillé : zoom et sélection d'intervalles
+  const F=10, fn=[]; for(let i=0;i<n;i+=F){ const sl=(a,f)=>{const v=a.slice(i,i+F).filter(x=>x!=null&&(f?x>0:true));return v.length?mean(v):null;};
+    fn.push([hasP?Math.round(sl(p.map(x=>x||0))):null, hasH?Math.round(sl(hr,1)):null, hasA?Math.round(sl(alt)):null, hasS?Math.round((sl(spd)||0)*36)/10:null]); }
+  o.fine=fn;
   return o;
 }
-function svgRide(an){
+/* ---------- graphique détaillé : zoom, survol, sélection d'intervalles ---------- */
+const RIDEM=new Map(); let rideN=0;
+function rideRef(an,title){ RIDEM.set(++rideN,{an,title:title||""}); if(RIDEM.size>200) RIDEM.delete(RIDEM.keys().next().value); return rideN; }
+document.addEventListener("click",e=>{ const b=e.target&&e.target.closest&&e.target.closest("[data-ride]"); if(!b) return; const r=RIDEM.get(+b.dataset.ride); if(r) openRideViewer(r.an,r.title); });
+const fmtS=s=>{ s=Math.round(s); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60; return h?`${h} h ${String(m).padStart(2,"0")}`:m?`${m} min${x?" "+String(x).padStart(2,"0")+" s":""}`:`${x} s`; };
+const fmtClock=s=>{ s=Math.round(s); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60; return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0"); };
+let RV=null;
+function rvStyle(){ if(document.getElementById("rvcss")) return; const st=document.createElement("style"); st.id="rvcss"; st.textContent=`
+.rv-ov{position:fixed;inset:0;z-index:1000;background:rgba(10,14,20,.55);display:flex;justify-content:center;align-items:flex-start;overflow:auto;padding:16px}
+.rv-box{background:var(--surface);color:var(--ink);border-radius:var(--r-l);width:min(1100px,100%);padding:16px 18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.rv-hd{display:flex;justify-content:space-between;align-items:center;gap:12px}.rv-hd h3{margin:0;font-size:18px;min-width:0}.rv-hd button{flex:none}
+@media (max-width:600px){.rv-ov{padding:6px}.rv-box{padding:12px 12px 16px}}
+.rv-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 6px}.rv-tools .sep{flex:1}
+.rv-tools button,.rv-chips button{border:1px solid var(--line2);background:var(--raised);color:var(--ink);border-radius:999px;padding:5px 11px;font:inherit;font-size:13px;cursor:pointer}
+.rv-tools button:disabled{opacity:.4;cursor:default}.rv-tools select{width:auto;font-size:13px;padding:4px 6px}
+.rv-chart svg{display:block;width:100%;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.rv-read{min-height:22px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;gap:4px 14px}.rv-read b{color:var(--ink)}
+.rv-sel{background:var(--raised);border-radius:var(--r-m);padding:10px 12px;margin-top:8px}
+.rv-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin:6px 0 8px}.rv-stats div{font-size:12px;color:var(--muted)}.rv-stats b{display:block;font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums}
+.rv-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.rv-chips button.on{border-color:var(--accent);color:var(--accent)}
+.rv-tab{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.rv-tab th,.rv-tab td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:right}.rv-tab th:first-child,.rv-tab td:first-child{text-align:left}
+.rv-tab button{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px}
+.ridebox{position:relative;cursor:zoom-in}.ridebtn{margin-top:6px}`; document.head.appendChild(st); }
+function rvRows(an){ const f=an.fine&&an.fine.length>5; return {rows:f?an.fine:(an.curve||[]),step:f?10:60}; }
+function openRideViewer(an,title){
+  rvStyle(); const {rows,step}=rvRows(an); if(rows.length<5) return;
+  const n=rows.length; RV={an,title,rows,step,n,i0:0,i1:n-1,sel:null,drag:null,list:[],sm:step<=10?30:0,prevFocus:document.activeElement};
+  const ov=document.createElement("div"); ov.className="rv-ov"; ov.id="rvOv"; ov.setAttribute("role","dialog"); ov.setAttribute("aria-modal","true"); ov.setAttribute("aria-label","Graphique détaillé de la sortie");
+  ov.innerHTML=`<div class="rv-box"><div class="rv-hd"><h3>${esc(title||"Graphique de la sortie")}</h3><button type="button" class="btn ghost small" data-rv="close">Fermer</button></div>
+    <div class="rv-tools"><button type="button" data-rv="in" aria-label="Zoomer">＋ Zoom</button><button type="button" data-rv="out" aria-label="Dézoomer">− Zoom</button><button type="button" data-rv="left" aria-label="Reculer">◀</button><button type="button" data-rv="right" aria-label="Avancer">▶</button><button type="button" data-rv="all">Tout afficher</button><span class="sep"></span>
+      <label class="small muted">Lissage <select data-rv="sm">${(step<=10?[[0,"aucun"],[30,"30 s"],[60,"1 min"],[300,"5 min"]]:[[0,"aucun"],[300,"5 min"]]).map(([v,l])=>`<option value="${v}"${v===RV.sm?" selected":""}>${l}</option>`).join("")}</select></label></div>
+    <div class="rv-chart" id="rvChart"></div><div class="rv-read" id="rvRead" aria-live="polite"></div>
+    <p class="small muted" style="margin:4px 0 0">Glisse sur le graphique pour sélectionner une portion (ou touche une puce ci-dessous). Molette ou boutons pour zoomer.${step>10?" Cette sortie n’a que des points à la minute : réimporte son fichier pour le détail toutes les 10 s.":""}</p>
+    <div id="rvQuick"></div><div class="rv-sel" id="rvSel"></div><div id="rvList"></div></div>`;
+  document.body.appendChild(ov); document.body.style.overflow="hidden";
+  ov.addEventListener("click",e=>{ if(e.target===ov) closeRV(); const b=e.target.closest("[data-rv]"); if(!b||b.tagName==="SELECT") return; rvAct(b.dataset.rv,b); });
+  ov.querySelector('[data-rv="sm"]').onchange=e=>{ RV.sm=+e.target.value; rvDraw(); };
+  ov.addEventListener("keydown",e=>{ if(e.key==="Escape") closeRV(); });
+  rvQuick(); rvDraw(); rvSelPanel(); rvListPanel(); ov.querySelector('[data-rv="close"]').focus();
+}
+function closeRV(){ const ov=document.getElementById("rvOv"); if(ov) ov.remove(); document.body.style.overflow=""; if(RV&&RV.prevFocus&&RV.prevFocus.focus) RV.prevFocus.focus(); RV=null; }
+function rvAct(a,b){ const V=RV; if(!V) return; const span=V.i1-V.i0, mid=(V.i0+V.i1)/2;
+  const setWin=(c,w)=>{ w=Math.max(Math.min(V.n-1,Math.round(w)),Math.min(V.n-1,Math.round(60/V.step)*2)); let a0=Math.round(c-w/2); a0=Math.max(0,Math.min(V.n-1-w,a0)); V.i0=a0; V.i1=a0+w; rvDraw(); };
+  if(a==="close") return closeRV();
+  if(a==="in") return setWin(V.sel?(V.sel[0]+V.sel[1])/2:mid,span/2);
+  if(a==="out") return setWin(mid,span*2);
+  if(a==="left") return setWin(mid-span*.4,span);
+  if(a==="right") return setWin(mid+span*.4,span);
+  if(a==="all"){ V.i0=0; V.i1=V.n-1; return rvDraw(); }
+  if(a==="zoomsel"&&V.sel){ const pad=Math.max(2,Math.round((V.sel[1]-V.sel[0])*.15)); V.i0=Math.max(0,V.sel[0]-pad); V.i1=Math.min(V.n-1,V.sel[1]+pad); return rvDraw(); }
+  if(a==="clear"){ V.sel=null; rvDraw(); return rvSelPanel(); }
+  if(a==="add"&&V.sel){ V.list.push({a:V.sel[0],b:V.sel[1],lab:V.selLab||""}); return rvListPanel(); }
+  if(a==="pick"){ const [x,y,lab]=b.dataset.r.split("|"); V.sel=[+x,+y]; V.selLab=lab; if(V.sel[0]<V.i0||V.sel[1]>V.i1){ const pad=Math.max(2,Math.round((V.sel[1]-V.sel[0])*.3)); V.i0=Math.max(0,V.sel[0]-pad); V.i1=Math.min(V.n-1,V.sel[1]+pad); } rvDraw(); return rvSelPanel(); }
+  if(a==="del"){ V.list.splice(+b.dataset.k,1); return rvListPanel(); }
+  if(a==="show"){ const it=V.list[+b.dataset.k]; V.sel=[it.a,it.b]; V.selLab=it.lab; rvAct("zoomsel"); return rvSelPanel(); }
+}
+// statistiques d'une portion [a,b] (indices inclus)
+function rvStats(a,b){ const V=RV, R=V.rows.slice(a,b+1), col=k=>R.map(r=>r[k]), nn=v=>v.filter(x=>x!=null&&x>0);
+  const p=col(0), h=nn(col(1)), al=col(2), v=nn(col(3)), dur=(b-a+1)*V.step, pv=p.filter(x=>x!=null);
+  const o={dur}; if(pv.length&&pv.some(x=>x>0)){ o.p=Math.round(mean(pv)); o.pMax=Math.max(...pv);
+    if(V.step<=10&&pv.length>=3){ const k=Math.max(1,Math.round(30/V.step)), r=[]; for(let i=0;i+k<=pv.length;i++) r.push(mean(pv.slice(i,i+k))); o.np=Math.round(Math.pow(mean(r.map(x=>x**4)),.25)); }
+    const ftp=+V.an.ftp||0; if(ftp) o.pct=Math.round((o.np||o.p)/ftp*100); }
+  if(h.length){ o.hr=Math.round(mean(h)); o.hrMax=Math.max(...h); o.hrSt=h[0]; o.hrEnd=h[h.length-1]; }
+  if(v.length){ o.kmh=+mean(v).toFixed(1); o.km=+(v.reduce((s,x)=>s+x,0)*V.step/3600).toFixed(2); }
+  const A=al.filter(x=>x!=null); if(A.length>1){ let g=0,l=0; for(let i=1;i<A.length;i++){ const d=A[i]-A[i-1]; if(d>0) g+=d; else l-=d; } o.gain=Math.round(g); o.loss=Math.round(l); if(o.km>.2) o.grade=+((A[A.length-1]-A[0])/(o.km*1000)*100).toFixed(1); }
+  return o; }
+function rvQuick(){ const V=RV, el=document.getElementById("rvQuick"); if(!el) return; const an=V.an, toI=m=>Math.round(m*60/V.step), chips=[];
+  ((an.blocks&&an.blocks.list)||[]).filter(b=>b.int==="effort").forEach((b,k)=>{ const t=b.ti??b.t, a=toI(t), z=Math.min(V.n-1,a+Math.max(1,Math.round(b.d/V.step))-1); if(z-a>=1&&(z-a)<V.n*.9) chips.push([a,z,`Bloc ${k+1} (${fmtS(b.d)})`]); });
+  (an.climbs||[]).forEach((c,k)=>{ const a=toI(c.t), z=Math.min(V.n-1,a+Math.max(1,toI(c.dur))-1); chips.push([a,z,`Montée ${k+1} (${c.gain} m, ${c.grade} %)`]); });
+  // meilleurs efforts : puissance si capteur, sinon FC
+  const hasP=V.rows.some(r=>r[0]>0), k=hasP?0:1, arr=V.rows.map(r=>r[k]||0), pre=[0]; arr.forEach(x=>pre.push(pre[pre.length-1]+x));
+  [[60,"1 min"],[300,"5 min"],[1200,"20 min"],[3600,"1 h"]].forEach(([sec,l])=>{ const w=Math.round(sec/V.step); if(w<2||w>V.n) return; let best=-1,bi=0; for(let i=0;i+w<=V.n;i++){ const s=pre[i+w]-pre[i]; if(s>best){best=s;bi=i;} } if(best>0) chips.push([bi,bi+w-1,`Meilleur ${l} ${hasP?Math.round(best/w)+" W":"(FC "+Math.round(best/w)+")"}`]); });
+  el.innerHTML=chips.length?`<div class="rv-chips" role="group" aria-label="Portions à sélectionner">${chips.map(c=>`<button type="button" data-rv="pick" data-r="${c[0]}|${c[1]}|${esc(c[2])}">${esc(c[2])}</button>`).join("")}</div>`:""; }
+function rvSelPanel(){ const V=RV, el=document.getElementById("rvSel"); if(!el) return;
+  if(!V.sel){ el.innerHTML=`<span class="small muted">Aucune portion sélectionnée.</span>`; return; }
+  const o=rvStats(V.sel[0],V.sel[1]), t0=V.sel[0]*V.step, cell=(l,v)=>v==null?"":`<div>${l}<b>${v}</b></div>`;
+  el.innerHTML=`<div class="small"><b>${esc(V.selLab||"Portion sélectionnée")}</b> · de ${fmtClock(t0)} à ${fmtClock(t0+o.dur)}</div><div class="rv-stats">${cell("Durée",fmtS(o.dur))}${cell("Puissance moy.",o.p!=null?o.p+" W":null)}${cell("NP",o.np!=null?o.np+" W":null)}${cell("% FTP",o.pct!=null?o.pct+" %":null)}${cell("Puissance max",o.pMax!=null?o.pMax+" W":null)}${cell("FC moy.",o.hr!=null?o.hr+" bpm":null)}${cell("FC max",o.hrMax!=null?o.hrMax+" bpm":null)}${cell("FC début → fin",o.hr!=null?o.hrSt+" → "+o.hrEnd:null)}${cell("Vitesse moy.",o.kmh!=null?String(o.kmh).replace(".",",")+" km/h":null)}${cell("Distance",o.km!=null?String(o.km).replace(".",",")+" km":null)}${cell("Dénivelé",o.gain!=null?"+"+o.gain+" / −"+o.loss+" m":null)}${cell("Pente moy.",o.grade!=null?String(o.grade).replace(".",",")+" %":null)}</div>
+    <div class="rv-tools" style="margin:0"><button type="button" data-rv="zoomsel">Zoomer sur la portion</button><button type="button" data-rv="add">Ajouter à mes intervalles</button><button type="button" data-rv="clear">Effacer</button></div>`; }
+function rvListPanel(){ const V=RV, el=document.getElementById("rvList"); if(!el) return; if(!V.list.length){ el.innerHTML=""; return; }
+  const hasP=V.rows.some(r=>r[0]>0);
+  el.innerHTML=`<h4 style="margin:14px 0 6px">Mes intervalles</h4><div style="overflow-x:auto"><table class="rv-tab"><thead><tr><th>Portion</th><th>Début</th><th>Durée</th>${hasP?"<th>P moy.</th><th>NP</th>":""}<th>FC moy.</th><th>FC max</th><th>km/h</th><th></th></tr></thead><tbody>${V.list.map((it,k)=>{ const o=rvStats(it.a,it.b); return `<tr><td><button type="button" data-rv="show" data-k="${k}" style="color:var(--accent);font-size:13px;padding:0">${esc(it.lab||"Intervalle "+(k+1))}</button></td><td>${fmtClock(it.a*V.step)}</td><td>${fmtS(o.dur)}</td>${hasP?`<td>${o.p??"—"}</td><td>${o.np??"—"}</td>`:""}<td>${o.hr??"—"}</td><td>${o.hrMax??"—"}</td><td>${o.kmh!=null?String(o.kmh).replace(".",","):"—"}</td><td><button type="button" data-rv="del" data-k="${k}" aria-label="Retirer">×</button></td></tr>`; }).join("")}</tbody></table></div><p class="small muted" style="margin:4px 0 0">Liste gardée tant que la fenêtre est ouverte.</p>`; }
+function rvDraw(){
+  const V=RV, el=document.getElementById("rvChart"); if(!V||!el) return; const {rows,step}=V, i0=V.i0, i1=V.i1, W=Math.max(320,Math.min(1000,Math.round(el.clientWidth||1000))), sk=W<600?.72:1, pl=W<600?60:62, pr=W<600?6:14;
+  const col=k=>rows.map(r=>r[k]), sm=(a,sec)=>{ const k=Math.round(sec/step/2); if(k<1) return a; return a.map((_,i)=>{ const s=a.slice(Math.max(0,i-k),i+k+1).filter(v=>v!=null&&v>0); return s.length?s.reduce((p,q)=>p+q,0)/s.length:null; }); };
+  const P=sm(col(0),V.sm), Hr=sm(col(1),V.sm), Sp=sm(col(3),V.sm), Al=col(2), win=a=>a.slice(i0,i1+1).filter(v=>v!=null&&v>0);
+  const hasP=win(col(0)).length>0, hasH=win(col(1)).length>0, hasS=win(col(3)).length>0, hasA=Al.slice(i0,i1+1).some(v=>v!=null);
+  const x=i=>pl+(W-pl-pr)*(i-i0)/Math.max(1,i1-i0);
+  let y=6; const band={}; const bh=v=>Math.round(v*sk); if(hasP){band.p=[y,y+bh(130)];y=band.p[1]+20;} if(hasH){band.h=[y,y+bh(110)];y=band.h[1]+20;} if(hasS){band.s=[y,y+bh(70)];y=band.s[1]+20;} if(hasA){band.a=[y,y+bh(50)];y=band.a[1];}
+  const H=y+22, yIn=(b,v,lo,hi)=>(b[1]-(b[1]-b[0])*(v-lo)/Math.max(1,hi-lo)).toFixed(1);
+  const lbl=(yy,t)=>`<text x="${pl-6}" y="${yy}" text-anchor="end" dominant-baseline="middle">${t}</text>`;
+  const pts=(a,b,lo,hi)=>{ let s=""; for(let i=i0;i<=i1;i++){ const v=a[i]; if(v==null||v<=0) continue; s+=x(i).toFixed(1)+","+yIn(b,v,lo,hi)+" "; } return s; };
+  let g="";
+  const panel=(b,a,lo,hi,ticks,unit,color)=>{ ticks.forEach(v=>{ const yy=yIn(b,v,lo,hi); g+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-dasharray="2 3"/>`+lbl(yy,v+(v===ticks[ticks.length-1]?" "+unit:"")); });
+    g+=`<polyline points="${pts(a,b,lo,hi)}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round"/>`; };
+  // repères : blocs et montées en fond léger
+  const an=V.an, toI=m=>m*60/step, top=(band.p||band.h||band.s||band.a)[0], bot=(band.a||band.s||band.h||band.p)[1];
+  (an.climbs||[]).forEach(c=>{ const a=toI(c.t), z=a+toI(c.dur); if(z<i0||a>i1) return; g+=`<rect x="${x(Math.max(i0,a)).toFixed(1)}" y="${top}" width="${Math.max(2,x(Math.min(i1,z))-x(Math.max(i0,a))).toFixed(1)}" height="${bot-top}" fill="var(--warn-soft)" opacity=".7"/>`; });
+  ((an.blocks&&an.blocks.list)||[]).filter(b=>b.int==="effort").forEach(b=>{ const a=toI(b.ti??b.t), z=a+b.d/step; if(z<i0||a>i1||(z-a)>V.n*.5) return; g+=`<rect x="${x(Math.max(i0,a)).toFixed(1)}" y="${top}" width="${Math.max(2,x(Math.min(i1,z))-x(Math.max(i0,a))).toFixed(1)}" height="${bot-top}" fill="${b.res==="ok"?"var(--good-soft)":b.res?"var(--bad-soft)":"var(--accent-soft)"}" opacity=".7"/>`; });
+  // graduations du temps
+  const span=(i1-i0)*step, stepT=[30,60,120,300,600,900,1800,3600].find(s=>span/s<=(W<600?4:8))||3600; let ticks="";
+  for(let t=Math.ceil(i0*step/stepT)*stepT;t<=i1*step;t+=stepT){ const xx=x(t/step).toFixed(1); g+=`<line x1="${xx}" x2="${xx}" y1="${top}" y2="${bot}" stroke="var(--line)"/>`; ticks+=`<text x="${xx}" y="${H-6}" text-anchor="middle">${fmtClock(t)}</text>`; }
+  if(band.p){ const w=win(P), hi=Math.max(50,Math.ceil(Math.max(...w)*1.05/50)*50); panel(band.p,P,0,hi,[0,Math.round(hi/2),hi],"W","var(--z2)"); }
+  if(band.h){ const w=win(Hr), lo=Math.max(50,Math.floor((Math.min(...w)-5)/10)*10), hi=Math.ceil((Math.max(...w)+5)/10)*10; panel(band.h,Hr,lo,hi,[lo,Math.round((lo+hi)/20)*10,hi],"bpm","var(--bad)"); }
+  if(band.s){ const w=win(Sp), hi=Math.max(10,Math.ceil(Math.max(...w)/10)*10); panel(band.s,Sp,0,hi,[0,hi],"km/h","var(--good)"); }
+  if(band.a){ const w=Al.slice(i0,i1+1).filter(v=>v!=null), lo=Math.min(...w), hi=Math.max(lo+20,Math.max(...w)), b=band.a; let s=`${pl},${b[1]} `; for(let i=i0;i<=i1;i++){ if(Al[i]!=null) s+=x(i).toFixed(1)+","+yIn(b,Al[i],lo,hi)+" "; } g+=`<polygon points="${s}${W-pr},${b[1]}" fill="var(--line2)"/>`+lbl(b[0]+4,Math.round(hi)+" m")+lbl(b[1]-4,Math.round(lo)+" m"); }
+  const sel=V.sel&&!(V.sel[1]<i0||V.sel[0]>i1)?`<rect id="rvSelR" x="${x(Math.max(i0,V.sel[0])).toFixed(1)}" y="${top}" width="${Math.max(2,x(Math.min(i1,V.sel[1]))-x(Math.max(i0,V.sel[0]))).toFixed(1)}" height="${bot-top}" fill="var(--accent)" opacity=".14" stroke="var(--accent)"/>`:`<rect id="rvSelR" x="0" y="${top}" width="0" height="${bot-top}" fill="var(--accent)" opacity=".14" stroke="var(--accent)"/>`;
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Graphique détaillé : puissance, fréquence cardiaque, vitesse et relief" style="font-size:${W<600?11:12}px;fill:var(--muted)">${g}${sel}<line id="rvHov" x1="0" x2="0" y1="${top}" y2="${bot}" stroke="var(--ink)" stroke-width="1" opacity="0"/>${ticks}<rect id="rvHit" x="${pl}" y="${top}" width="${W-pl-pr}" height="${bot-top}" fill="transparent"/></svg>`;
+  const full=i0===0&&i1===V.n-1, dis={in:i1-i0<=Math.round(120/step),out:full,all:full,left:i0===0,right:i1===V.n-1};
+  Object.entries(dis).forEach(([k,d])=>{ const b=document.querySelector(`[data-rv="${k}"]`); if(b) b.disabled=d; });
+  const svg=el.querySelector("svg"), idxAt=ev=>{ const r=svg.getBoundingClientRect(), vx=(ev.clientX-r.left)/r.width*W; return Math.max(i0,Math.min(i1,Math.round(i0+(vx-pl)/(W-pl-pr)*(i1-i0)))); };
+  const hov=svg.querySelector("#rvHov"), selR=svg.querySelector("#rvSelR"), read=document.getElementById("rvRead");
+  const show=i=>{ hov.setAttribute("x1",x(i)); hov.setAttribute("x2",x(i)); hov.setAttribute("opacity",".5"); const r=rows[i]||[];
+    read.innerHTML=`<span><b>${fmtClock(i*step)}</b></span>${r[0]!=null&&hasP?`<span>Puissance <b>${Math.round(P[i]??r[0])} W</b></span>`:""}${r[1]?`<span>FC <b>${Math.round(Hr[i]??r[1])} bpm</b></span>`:""}${r[3]?`<span>Vitesse <b>${String(Math.round((Sp[i]??r[3])*10)/10).replace(".",",")} km/h</b></span>`:""}${r[2]!=null?`<span>Altitude <b>${r[2]} m</b></span>`:""}`; };
+  const hit=svg.querySelector("#rvHit");
+  hit.addEventListener("pointerdown",ev=>{ if(ev.button>0) return; V.drag={a:idxAt(ev),moved:false}; hit.setPointerCapture(ev.pointerId); show(V.drag.a); });
+  hit.addEventListener("pointermove",ev=>{ const i=idxAt(ev); show(i); if(!V.drag) return; if(Math.abs(i-V.drag.a)>=1) V.drag.moved=true; const a=Math.min(V.drag.a,i), b=Math.max(V.drag.a,i); selR.setAttribute("x",x(a)); selR.setAttribute("width",Math.max(2,x(b)-x(a))); });
+  const end=ev=>{ if(!V.drag) return; const i=idxAt(ev), a=Math.min(V.drag.a,i), b=Math.max(V.drag.a,i); if(V.drag.moved&&b>a){ V.sel=[a,b]; V.selLab=""; rvSelPanel(); } V.drag=null; };
+  hit.addEventListener("pointerup",end); hit.addEventListener("pointercancel",()=>{ V.drag=null; });
+  hit.addEventListener("pointerleave",()=>{ if(!V.drag) hov.setAttribute("opacity","0"); });
+  svg.addEventListener("wheel",ev=>{ ev.preventDefault(); const c=idxAt(ev), f=ev.deltaY>0?1.5:1/1.5, w=Math.max(Math.round(120/step),Math.min(V.n-1,Math.round((i1-i0)*f))), r=(c-i0)/Math.max(1,i1-i0); let a=Math.round(c-r*w); a=Math.max(0,Math.min(V.n-1-w,a)); V.i0=a; V.i1=a+w; rvDraw(); },{passive:false});
+}
+
+function svgRide(an,title){
   // graphique en bandes superposées sur le même axe du temps : repères (montées, blocs), puissance, FC, relief.
   // chaque courbe a sa propre bande et son échelle lisible, pour ne plus mélanger deux lignes rouges sur le même fond coloré
   const c=an.curve||[]; if(c.length<5) return "";
@@ -3689,7 +3817,8 @@ function svgRide(an){
   const ticks=[0,.25,.5,.75,1].map(t=>{const i=Math.round((n-1)*t);return `<text x="${x(i).toFixed(1)}" y="${H-5}" text-anchor="${t===0?"start":t===1?"end":"middle"}">${fmtMin(i)||"0 min"}</text>`;}).join("");
   const sw=(c,t,dash)=>`<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px;white-space:nowrap"><span style="display:inline-block;width:14px;height:${dash?8:3}px;border-radius:2px;background:${c}"></span>${t}</span>`;
   const legend=`<div class="small muted" style="display:flex;flex-wrap:wrap;row-gap:4px;margin:2px 0 6px">${hasP?sw("var(--z2)","Puissance (W)"):""}${Hh?sw("var(--bad)","FC (bpm)"):""}${A?sw("var(--line2)","Relief",1):""}${climbs.length?sw("var(--warn)","Montées",1):""}${blocks.length?sw("var(--good)","Bloc dans la cible",1)+sw("var(--bad)","Bloc hors cible",1):""}${reps.length?sw("var(--z2)","Répétition repérée",1):""}</div>`;
-  return legend+`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Profil de la sortie : montées et blocs, puissance, fréquence cardiaque et relief" style="font-size:10px;fill:var(--muted)">${g}${ticks}</svg><p class="small muted" style="margin:2px 0 0">Trait fin : valeur minute par minute ; trait épais : tendance sur 5 min.${marks?" Survole une montée ou un bloc pour son détail.":""}</p>`;
+  rvStyle(); const rk=rideRef(an,title);
+  return legend+`<div class="ridebox" data-ride="${rk}" title="Ouvrir le graphique détaillé"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Profil de la sortie : montées et blocs, puissance, fréquence cardiaque et relief" style="font-size:10px;fill:var(--muted)">${g}${ticks}</svg></div><button type="button" class="btn ghost small ridebtn" data-ride="${rk}">🔍 Explorer le graphique : zoom et intervalles</button><p class="small muted" style="margin:2px 0 0">Trait fin : valeur minute par minute ; trait épais : tendance sur 5 min.${marks?" Survole une montée ou un bloc pour son détail.":""}</p>`;
 }
 function zoneBars(vals,labels,colors){
   const t=vals.reduce((a,b)=>a+b,0)||1;
@@ -3845,7 +3974,7 @@ function reviewHTML(sx){
     <div class="row" style="justify-content:space-between"><b>Analyse : ${esc(sx.id==="RACE"?"Course":L.nom||sx.id)} · ${fmtD(sx.date)}</b>${R.score!=null?`<span class="chip ${R.score>=80?"good":R.score>=55?"warn":"bad"}">Réussite ${R.score} %</span>`:""}</div>
     <div class="alert" style="background:var(--accent-soft)"><b>En bref</b>${esc(brief)}</div>
     <div class="row" style="gap:6px;align-items:stretch">${tiles}</div>
-    ${svgRide(an)}
+    ${svgRide(an,(L.nom||"Sortie")+" · "+parse(sx.date).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"}))}
     ${R.good.length?`<div class="alert good"><b>Ce qui va</b>${R.good.map(esc).join("<br>")}</div>`:""}
     ${R.warn.length?`<div class="alert warn"><b>À surveiller</b>${R.warn.map(esc).join("<br>")}</div>`:""}
     ${R.next.length?`<div class="alert"><b>La prochaine fois</b>${R.next.map(esc).join("<br>")}</div>`:""}
@@ -6701,6 +6830,7 @@ try{ renderTodayV6(); renderProgres(); if(location.hash==="#progres") show("prog
 .cmfeed{display:flex;flex-direction:column;gap:14px;max-width:680px}
 .cmlay{display:grid;grid-template-columns:minmax(0,680px) minmax(240px,320px);gap:24px;align-items:start}
 .cmlay>aside{position:sticky;top:16px;display:flex;flex-direction:column;gap:16px}
+.cmlay.anaopen{grid-template-columns:minmax(0,1fr)}.cmlay.anaopen>aside{display:none}
 @media (max-width:1100px){.cmlay{grid-template-columns:minmax(0,1fr)}.cmlay>aside{position:static;order:-1}}
 .act{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:16px 18px}
 .act .hd{display:flex;gap:12px;align-items:center}
@@ -6895,7 +7025,7 @@ function shell(inner){
 function bind(){ document.querySelectorAll("[data-cm]").forEach(b=>b.onclick=()=>{ location.hash="communaute"; setTab(b.dataset.cm); });
   document.querySelectorAll("[data-ath]").forEach(a=>a.onclick=e=>{ e.preventDefault(); openProfile(a.dataset.ath); });
   document.querySelectorAll("[data-follow]").forEach(b=>b.onclick=()=>follow(b.dataset.follow,b.dataset.on!=="1"));
-  document.querySelectorAll("[data-kudo]").forEach(b=>b.onclick=()=>kudo(b));
+  document.querySelectorAll("[data-kudo]").forEach(b=>b.onclick=()=>kudo(b)); bindCmts();
   document.querySelectorAll("[data-ana]").forEach(b=>b.onclick=()=>openAna(b));
   document.querySelectorAll("[data-pw]").forEach(b=>b.onclick=()=>{ PW=+b.dataset.pw; paintPlan(); });
   document.querySelectorAll("[data-share]").forEach(b=>b.onclick=()=>answerShare(+b.dataset.share));
@@ -6926,12 +7056,12 @@ function actCard(a,p,K){
   return `<article class="act"><div class="hd">${avatar(p)}<div><a href="#communaute/@${esc(p&&p.handle||"")}" data-ath="${esc(p&&p.handle||"")}">${esc(p&&p.name||"Athlète")}</a><div class="sub">${dfr(a.date)} · ${SPN[a.sport]||a.sport}${p&&p.city?" · "+esc(p.city):""}</div></div></div>
     <h3><i class="spm" style="background:${col}"></i>${esc(a.title)}</h3>
     <div class="nums"><div><span>Durée</span><b>${fmtMin(a.dur)}</b></div>${a.km?`<div><span>Distance</span><b>${kmS(a.km)} km</b></div>`:""}${a.gain?`<div><span>Dénivelé</span><b>${fr(a.gain)} m</b></div>`:""}<div><span>Points</span><b>+${a.pts}</b></div></div>
-    <div class="ft"><button type="button" class="kudo" data-kudo="${esc(a.id)}" aria-pressed="${mine}" ${me()&&a.user_id===me().id?"disabled":""}>${HEART}<span>${n}</span></button><span>${n?n+" bravo"+(n>1?"s":""):(me()&&a.user_id===me().id?"":"Dis bravo")}</span>${DET.has(a.id)?`<button type="button" class="btn ghost small anabtn" data-ana="${esc(a.id)}" data-uid="${esc(a.user_id)}" data-name="${esc(p&&p.name||"")}" aria-expanded="false">Voir l’analyse</button>`:""}</div></article>`;
+    <div class="ft"><button type="button" class="kudo" data-kudo="${esc(a.id)}" aria-pressed="${mine}" ${me()&&a.user_id===me().id?"disabled":""}>${HEART}<span>${n}</span></button><span>${n?n+" bravo"+(n>1?"s":""):(me()&&a.user_id===me().id?"":"Dis bravo")}</span><button type="button" class="cmt-btn" data-cbtn="${esc(a.id)}" aria-label="Commenter cette sortie">💬 Commenter <span>${(CMT[a.id]||[]).length||""}</span></button>${DET.has(a.id)?`<button type="button" class="btn ghost small anabtn" data-ana="${esc(a.id)}" data-uid="${esc(a.user_id)}" data-name="${esc(p&&p.name||"")}" aria-expanded="false">Voir l’analyse</button>`:""}</div>${cmtBlock(a)}</article>`;
 }
 async function renderFil(){
   const u=me(); const ids=await myFollowing(); const all=[...ids,u.id];
   void all; const acts=await q(c=>c.from("activities").select("*").order("date",{ascending:false}).order("created_at",{ascending:false}).limit(FEEDN))||[];
-  const P=await profilesBy([...new Set(acts.map(a=>a.user_id))]), K=await kudosFor(acts.map(a=>a.id)); await loadDet(acts.map(a=>a.id));
+  const P=await profilesBy([...new Set(acts.map(a=>a.user_id))]), K=await kudosFor(acts.map(a=>a.id)); await loadDet(acts.map(a=>a.id)); cmtStyle(); await commentsFor(acts.map(a=>a.id));
   let h=statusCard()+shareAsk();
   const feed=acts.length?`<div class="cmfeed">${acts.map(a=>actCard(a,P[a.user_id],K)).join("")}</div>${acts.length>=FEEDN?`<p><button type="button" class="btn ghost small" data-more>Afficher plus</button></p>`:""}`:`<p class="small muted">Aucune séance publiée pour l’instant : importe ou saisis une sortie, elle apparaîtra ici.</p>`;
   const st=profileStats(), mp=P[u.id]||{name:soc().name,color:soc().color,handle:soc().handle};
@@ -6969,7 +7099,7 @@ async function profileHTML(p,editable){
   const u=me(), st=p.stats||{}, mon=mondayOf(TODAY), wk=st.week_mon===mon?st.week||{}:{h:0,km:0,gain:0};
   const [fol,fing,ids]=await Promise.all([q(c=>c.from("follows").select("follower",{count:"exact"}).eq("followee",p.user_id)),q(c=>c.from("follows").select("followee").eq("follower",p.user_id)),myFollowing()]);
   const following=ids.includes(p.user_id);
-  const acts=await q(c=>c.from("activities").select("*").eq("user_id",p.user_id).order("date",{ascending:false}).limit(8))||[]; const K=await kudosFor(acts.map(a=>a.id));
+  const acts=await q(c=>c.from("activities").select("*").eq("user_id",p.user_id).order("date",{ascending:false}).limit(8))||[]; const K=await kudosFor(acts.map(a=>a.id)); cmtStyle(); await commentsFor(acts.map(a=>a.id));
   const sh=await shareOf(p.user_id,true); await loadDet(acts.map(a=>a.id)); PLAN={p,sh,following,mine:editable}; PW=0;
   const cal=(st.cal||[]).map((m,i)=>`<i class="${m>=150?"l3":m>=75?"l2":m>0?"l1":""} ${i===27?"today":""}" title="${dfr(addDays(TODAY,i-27))} : ${m?fmtMin(m):"repos"}"></i>`).join("");
   const btn=editable?"":`<button type="button" class="btn act-btn ${following?"ghost":""}" data-follow="${p.user_id}" data-on="${following?1:0}">${following?"Suivi":"Suivre"}</button>`;
@@ -7020,6 +7150,41 @@ async function renderCm(){
   document.querySelectorAll("[data-sc]").forEach(x=>x.onclick=()=>{ SCOPE=x.dataset.sc; renderCm(); });
   const mb=document.querySelector("[data-more]"); if(mb) mb.onclick=()=>{ FEEDN+=12; renderCm(); };
 }
+/* commentaires sur les sorties (table « comments », supabase/comments.sql) */
+let CMERR=null; const CMT={}, CMP={};
+async function qc(fn){ try{ const c=await cloudClient(); const r=await fn(c); if(r.error) throw r.error; CMERR=null; return r.data; }catch(e){ CMERR=e; return null; } }
+async function commentsFor(ids){ ids=ids.filter(Boolean); if(!ids.length) return;
+  const d=await qc(c=>c.from("comments").select("id,activity_id,user_id,body,created_at").in("activity_id",ids).order("created_at",{ascending:true}));
+  ids.forEach(id=>CMT[id]=[]); (d||[]).forEach(x=>CMT[x.activity_id].push(x));
+  const need=[...new Set((d||[]).map(x=>x.user_id))].filter(u=>!CMP[u]); if(need.length) Object.assign(CMP,await profilesBy(need)); }
+const ago=t=>{ const m=Math.round((Date.now()-Date.parse(t))/60000); return m<1?"à l’instant":m<60?"il y a "+m+" min":m<1440?"il y a "+Math.round(m/60)+" h":dfr(String(t).slice(0,10)); };
+function cmtList(a){ const L=CMT[a.id]||[], u=me(), all=CMTOPEN.has(a.id), shown=all?L:L.slice(-3);
+  return `${L.length>3&&!all?`<button type="button" class="cmt-more" data-cmore="${esc(a.id)}">Voir les ${L.length} commentaires</button>`:""}${shown.map(c=>{ const p=CMP[c.user_id]||(u&&c.user_id===u.id?{name:soc().name,color:soc().color}:null), del=u&&(c.user_id===u.id||a.user_id===u.id);
+    return `<div class="cmt">${avatar(p,"sm")}<div class="cmt-b"><div><b>${esc(p&&p.name||"Athlète")}</b> <span class="small muted">${ago(c.created_at)}</span></div><p>${esc(c.body)}</p></div>${del?`<button type="button" class="cmt-del" data-cdel="${esc(c.id)}" data-act="${esc(a.id)}" aria-label="Supprimer ce commentaire">×</button>`:""}</div>`; }).join("")}`; }
+const CMTOPEN=new Set();
+function cmtBlock(a){ const L=CMT[a.id]||[];
+  if(CMERR&&missingTable(CMERR)) return `<div class="cmts"><p class="small muted">Commentaires pas encore activés sur le serveur : exécute une fois <b>supabase/comments.sql</b> dans l’éditeur SQL de Supabase.</p></div>`;
+  return `<div class="cmts" data-cmts="${esc(a.id)}"><div class="cmt-list">${cmtList(a)}</div><form class="cmt-f" data-cform="${esc(a.id)}" data-owner="${esc(a.user_id)}" ${L.length?"":"hidden"}><input type="text" maxlength="500" placeholder="Ajouter un commentaire…" aria-label="Commentaire sur cette sortie" required><button type="submit" class="btn small">Envoyer</button></form></div>`; }
+function cmtStyle(){ if(document.getElementById("cmtcss")) return; const st=document.createElement("style"); st.id="cmtcss"; st.textContent=`
+.cmts{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.cmt{display:flex;gap:10px;align-items:flex-start;padding:6px 0}
+.av.sm{width:30px;height:30px;font-size:12px}.cmt-b{flex:1;min-width:0;font-size:14px}.cmt-b p{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.cmt-del{border:0;background:none;color:var(--muted);font-size:18px;cursor:pointer;line-height:1;padding:2px 6px}
+.cmt-more{border:0;background:none;color:var(--accent);font:inherit;font-size:13px;cursor:pointer;padding:2px 0}
+.cmt-f{display:flex;gap:8px;margin-top:6px}.cmt-f input{flex:1;min-width:0}.cmt-f[hidden]{display:none}
+.cmt-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line2);background:transparent;color:var(--ink);border-radius:999px;padding:4px 10px;font:inherit;font-size:13px;cursor:pointer}`; document.head.appendChild(st); }
+function bindCmts(root){ root=root||document;
+  root.querySelectorAll("[data-cbtn]").forEach(b=>b.onclick=()=>{ const f=document.querySelector(`[data-cform="${CSS.escape(b.dataset.cbtn)}"]`); if(f){ f.hidden=false; const i=f.querySelector("input"); i&&i.focus(); } });
+  root.querySelectorAll("[data-cmore]").forEach(b=>b.onclick=()=>{ CMTOPEN.add(b.dataset.cmore); paintCmts(b.dataset.cmore); });
+  root.querySelectorAll("[data-cform]").forEach(f=>f.onsubmit=async e=>{ e.preventDefault(); const u=me(); if(!u) return; const i=f.querySelector("input"), body=i.value.trim(); if(!body) return;
+    const id=f.dataset.cform, bt=f.querySelector("button"); bt.disabled=true;
+    const r=await qc(c=>c.from("comments").insert({activity_id:id,user_id:u.id,body}).select("id,activity_id,user_id,body,created_at").single());
+    bt.disabled=false; if(!r){ toast(CMERR&&missingTable(CMERR)?"Commentaires pas encore activés sur le serveur.":"Commentaire non envoyé : "+((CMERR&&CMERR.message)||"réessaie dans un moment.")); return; }
+    i.value=""; (CMT[id]=CMT[id]||[]).push(r); paintCmts(id); });
+  root.querySelectorAll("[data-cdel]").forEach(b=>b.onclick=async()=>{ if(!confirm("Supprimer ce commentaire ?")) return; const id=b.dataset.act, cid=b.dataset.cdel;
+    const r=await qc(c=>c.from("comments").delete().eq("id",cid)); if(r===null&&CMERR){ toast("Suppression impossible : "+(CMERR.message||"")); return; }
+    CMT[id]=(CMT[id]||[]).filter(x=>x.id!==cid); paintCmts(id); }); }
+function paintCmts(id){ const box=document.querySelector(`[data-cmts="${CSS.escape(id)}"]`); if(!box) return; const art=box.closest("article"), a={id,user_id:(box.querySelector("[data-cform]")||{}).dataset?.owner};
+  box.querySelector(".cmt-list").innerHTML=cmtList(a); const n=(CMT[id]||[]).length, cnt=art&&art.querySelector(`[data-cbtn="${CSS.escape(id)}"] span`); if(cnt) cnt.textContent=n?String(n):""; bindCmts(box); }
 async function follow(uid,on){ const u=me(); if(!u) return;
   const r=await q(c=>on?c.from("follows").insert({follower:u.id,followee:uid}):c.from("follows").delete().eq("follower",u.id).eq("followee",uid));
   if(r===null&&ERR){ toast("Impossible pour l’instant : "+(ERR.message||ERR)); return; }
@@ -7123,8 +7288,11 @@ function inAthlete(sets,sessions,fn){
 }
 async function openAna(btn){
   const art=btn.closest("article"); if(!art) return; const id=btn.dataset.ana, uid=btn.dataset.uid, name=btn.dataset.name||"";
-  let box=art.querySelector(".anabox"); if(box){ box.remove(); btn.setAttribute("aria-expanded","false"); btn.textContent="Voir l’analyse"; return; }
-  box=document.createElement("div"); box.className="anabox"; box.innerHTML=`<p class="small muted">Chargement de l’analyse…</p>`; art.appendChild(box);
+  // analyse ouverte : le panneau de côté (profil, « Aujourd’hui chez les autres ») s'efface pour laisser toute la largeur
+  const lay=art.closest(".cmlay"), sideOff=()=>{ if(lay) lay.classList.toggle("anaopen",!!lay.querySelector(".anabox")); };
+  let box=art.querySelector(".anabox"); if(box){ box.remove(); btn.setAttribute("aria-expanded","false"); btn.textContent="Voir l’analyse"; sideOff(); return; }
+  box=document.createElement("div"); box.className="anabox"; box.innerHTML=`<p class="small muted">Chargement de l’analyse…</p>`; art.appendChild(box); sideOff();
+  requestAnimationFrame(()=>art.scrollIntoView({block:"start",behavior:"smooth"}));
   btn.setAttribute("aria-expanded","true"); btn.textContent="Masquer l’analyse";
   const u=me(), mine=u&&uid===u.id; let html="";
   try{
