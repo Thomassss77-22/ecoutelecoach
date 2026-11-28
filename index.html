@@ -6814,13 +6814,16 @@ function actRows(uid){
       kind:sessSport(s)==="muscu"?"muscu":(()=>{try{return isKeyLog(s)?"cle":"facile";}catch(e){return "facile";}})(),pts:actPts(s)};
   });
 }
-let pubFp="", pubAt=0, pubBusy=false;
+let pubFp="", pubAt=0, pubBusy=false, pubT=null;
 async function publish(force){
-  const u=me(), P=soc(); if(!u||!P.visibility||!P.handle||pubBusy) return;
+  const u=me(), P=soc(); if(!u||!P.visibility||!P.handle) return;
+  if(pubBusy){ clearTimeout(pubT); pubT=setTimeout(()=>publish(force),3000); return; }
   const stats=profileStats(), acts=actRows(u.id);
   const prof={user_id:u.id,handle:P.handle,name:P.name||P.handle,city:P.city||null,bio:P.bio||null,club:(P.club||"").trim().toLowerCase()||null,sport:(typeof sportProfile==="function"?sportProfile():"velo"),color:P.color||COLORS[0],visibility:P.visibility,stats,updated_at:new Date().toISOString()};
-  const fp=JSON.stringify([prof.handle,prof.name,prof.city,prof.bio,prof.club,prof.color,prof.visibility,stats.pts_week,stats.pts_total,stats.streak,stats.week,stats.badges.length,acts.length,acts.slice(-1)]);
-  if(!force&&(fp===pubFp||Date.now()-pubAt<30000)) return;
+  const fp=JSON.stringify([prof.handle,prof.name,prof.city,prof.bio,prof.club,prof.color,prof.visibility,stats.pts_week,stats.pts_total,stats.streak,stats.week,stats.badges.length,acts.length,hsh(JSON.stringify(acts))]);
+  if(!force&&fp===pubFp) return;
+  // changement survenu moins de 30 s après le dernier envoi : on le renvoie dès la fin du délai au lieu de l'oublier
+  if(!force&&Date.now()-pubAt<30000){ clearTimeout(pubT); pubT=setTimeout(()=>publish(false),30500-(Date.now()-pubAt)); return; }
   pubBusy=true;
   try{ const c=await cloudClient();
     const r=await c.from("profiles").upsert(prof); if(r.error) throw r.error;
@@ -7031,10 +7034,11 @@ function autoProfile(){ const u=me(), P=soc(); if(!u) return false; let ch=false
 async function publishAll(force){ const ch=autoProfile(); await publish(force||ch);
   if(ERR&&ERR.code==="23505"){ const P=soc(), u=me(); if(u){ P.handle=slug(P.handle).slice(0,15)+"-"+u.id.replace(/[^a-z0-9]/g,"").slice(0,8); save(); await publish(true); } }
   await publishShare(force||ch); }
-let shFp="", shAt=0, shBusy=false;
+let shFp="", shAt=0, shBusy=false, shT=null;
 async function publishShare(force){
-  const u=me(), P=soc(); if(!u||!P.visibility||!P.handle||shBusy) return;
-  if(!force&&Date.now()-shAt<30000) return;
+  const u=me(), P=soc(); if(!u||!P.visibility||!P.handle) return;
+  if(shBusy){ clearTimeout(shT); shT=setTimeout(()=>publishShare(force),3000); return; }
+  if(!force&&Date.now()-shAt<30000){ clearTimeout(shT); shT=setTimeout(()=>publishShare(false),30500-(Date.now()-shAt)); return; }
   shBusy=true; const fpKey="coach-detfp-"+u.id;
   try{ const c=await cloudClient();
     if(!shareOn()){
