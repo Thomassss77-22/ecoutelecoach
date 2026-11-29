@@ -2352,6 +2352,11 @@ function decideToday(ci){
   return out(cand,{level,title:s.nom||cand,dur:f.dur,variant:f.v,note});
 }
 
+// séance du plan remplacée aujourd'hui par l'accueil (check-in, feu, 48 h entre deux séances clés…) : laquelle et pourquoi
+function todayAdapt(r){ try{ r=r||decideToday(readCI()); const sl=r&&r.slot; if(!sl||sl.past||sl.date!==TODAY||!sl.main||r.id===sl.main.id||r.id==="RACE") return null;
+  const i=r.trace.findIndex(l=>l.startsWith("Plan de la semaine")), why=r.trace.slice(i+1).filter(l=>!l.startsWith("État de forme")).join(" ");
+  return {from:sl.main.id,to:r.id,dur:r.dur||0,why}; }catch(e){ return null; } }
+window.todayAdapt=todayAdapt;
 /* ---------- rendu : aujourd'hui ---------- */
 const ciFields=["time","equip","weather","gym","sleep","sleepq","hrv","rhr","weight","sore","stress","pain","ill","cardiac"];
 function readCI(){const o={};ciFields.forEach(k=>{const el=document.getElementById("ci_"+k);let v=el.value;if(el.type==="number")v=v===""?"":+v;o[k]=v;});return o}
@@ -2401,7 +2406,8 @@ function renderToday(){
   const intShort=s.int?String(s.int).split(/[;,(·]/)[0].trim():"";
   const fields=[["Durée",r.dur?fmtMin(r.dur):"—"],r.id==="RACE"?["Priorité","course "+r.race.prio]:/^e\d$/.test(r.variant||"")?["Étape",(+r.variant.slice(1)+1)+" sur 8"]:["Version",r.variant==="longue"?"longue":"courte"],intShort&&intShort.length<=22?["Intensité",intShort]:null,["Glucides du jour",ch.gLo+"-"+ch.gHi+" g"]].filter(Boolean);
   const demoBar=S.settings.demo?`<div class="alert warn demo-bar" style="margin:0 0 16px"><b>Plan d’exemple</b>Il part de réglages par défaut (FTP ${S.settings.ftp} W, ${String(S.settings.maxH).replace(".",",")} h par semaine au plus), pas de toi. Réponds au questionnaire de départ (3 min) pour un plan à ta mesure.<div class="row" style="margin-top:8px"><button class="btn small" type="button" id="demoStart">Répondre au questionnaire</button></div></div>`:"";
-  box.innerHTML=`
+  const ad=todayAdapt(r);
+  box.innerHTML=(ad?`<div class="alert warn adaptnote" role="note"><b>Séance adaptée aujourd’hui.</b> Le plan prévoyait « ${esc(dispName(ad.from))} »${r.slot.dur?" ("+fmtMin(r.slot.dur)+")":""}, remplacée par « ${esc(dispName(ad.to))} »${ad.dur?" ("+fmtMin(ad.dur)+")":""}.${ad.why?" "+esc(ad.why):""}</div>`:"")+`
   <article class="hero ${r.level}" aria-labelledby="heroName">
     <div class="meta"><span>${fmtD(TODAY).replace(/^./,c=>c.toUpperCase())}</span><span><span class="dot" style="background:${phColor(r.plan.phase)};margin-right:6px"></span>${PHL[r.plan.phase]}${r.plan.deload?", semaine allégée":""}</span>${sec.length?`<span>${sec.length+1} séances aujourd’hui</span>`:""}<span class="chip ${r.R.lvl}"><span class="dot" style="background:currentColor"></span>${r.R.label}</span></div>
     <div><h1 class="name" id="heroName">${sicoH(r.id)}${esc(secLeft?"Reste la muscu":r.title).replace(/ ([:;?!])/g,"\u00a0$1")}</h1>${secLeft?`<p class="obj">Ta séance principale est faite. Il reste la séance de musculation prévue aujourd’hui.</p>`:r.id==="RACE"?`<p class="obj">${esc(r.race.name)}${r.race.profile?", profil "+esc(r.race.profile):""}</p>`:s.obj&&s.sport!=="repos"?`<p class="obj">${esc(s.obj)}</p>`:s.sport==="repos"?`<p class="obj">${esc(s.court||"Repos complet : c’est là que l’entraînement des jours précédents se transforme en progrès.")}</p>`:""}</div>
@@ -2547,7 +2553,7 @@ function renderWeek(){
       <td><b>${sportPill(x.id)}${esc(dispName(x.id))}</b>${x.pin?` <span class="tag pin">ajoutée</span> <button class="xbtn" type="button" data-unadd="${d.date}|${x.id}" aria-label="Retirer ${esc(L.nom)}">✕</button>`:""}${L.sport==="muscu"?gymChips(x.id,x.v):svgMini(x.id,x.v,x.dur)}</td>
       <td class="num">${fmtMin(x.dur)}</td><td class="small">${esc(L.int||"")}</td><td class="small">${esc(contentText(x.id,x.v,x.dur))}${x.notes.length?"<br><i class='muted'>"+esc(x.notes.join(" · "))+"</i>":""}</td><td></td></tr>`; }).join("");
     return `<tr draggable="${!fixed}" data-dr="${d.i}" class="${subs.length?"has-sub":""}" style="cursor:${fixed?"default":"grab"}"><td><b>${DAYS[d.i]}</b><br><span class="muted small">${fmtD(d.date)}</span><br>${mv}</td>
-      <td><b>${sportPill(d.main.id)}${esc(nom)}</b>${key?' <span class="tag key">clé</span>':""}${d.pinned?' <span class="tag pin">choisie</span>':""}${["velo","course"].includes(s.sport)&&d.main.id!=="RACE"?svgMini(d.main.id,d.v,d.dur):s.sport==="muscu"?gymChips(d.main.id,d.v):""}${whyHtml}</td>
+      <td><b>${sportPill(d.main.id)}${esc(nom)}</b>${key?' <span class="tag key">clé</span>':""}${d.pinned?' <span class="tag pin">choisie</span>':""}${(()=>{ if(d.date!==TODAY) return ""; const ad=todayAdapt(); return ad?`<div class="small adaptnote" style="margin-top:4px;color:var(--warn)"><b>Aujourd’hui, l’accueil la remplace par « ${esc(dispName(ad.to))} »${ad.dur?" ("+fmtMin(ad.dur)+")":""}.</b> ${esc(ad.why)}</div>`:""; })()}${["velo","course"].includes(s.sport)&&d.main.id!=="RACE"?svgMini(d.main.id,d.v,d.dur):s.sport==="muscu"?gymChips(d.main.id,d.v):""}${whyHtml}</td>
       <td class="num">${d.dur?fmtMin(d.dur):"—"}</td><td class="small">${esc(d.main.id==="RACE"?"Course":s.int)}</td><td class="small">${esc(content)}${notes.length?"<br><i class='muted'>"+esc(notes.join(" · "))+"</i>":""}</td><td class="small num">${ch.gLo}-${ch.gHi} g<br><span class="muted">${ch.lo}-${ch.hi} g/kg</span></td></tr>${subRows}`;}).join("");
   document.getElementById("weekTable").innerHTML=`<table><thead><tr><th>Jour</th><th>Séance</th><th>Durée</th><th>Intensité</th><th>Contenu</th><th>Glucides du jour</th></tr></thead><tbody>${rows}</tbody></table>`;
   const hasPins=W.days.some(d=>d.pinned||d.pinAdd);
@@ -3267,7 +3273,7 @@ async function dataImport(f){ const m=document.getElementById("dataMsg");
   }catch(e){ m.textContent="Ce fichier n’est pas une copie de données Écoute le Coach."; } }
 setTimeout(()=>{ if(!(window.claude&&typeof window.claude.use==="function")) document.documentElement.classList.add("standalone"); },1500);
 // nouvelle version publiée : le navigateur garde la page en cache ~10 min ; on vérifie et on propose de recharger
-const BUILD="20261129142500";
+const BUILD="20261129161500";
 // nouvelle version : on lit le petit fichier version.json (quelques octets) au lieu de retélécharger toute la page.
 // À chaque publication, mettre la même valeur dans BUILD (ici) et dans version.json.
 let lastUpdCheck=0;
@@ -8156,8 +8162,10 @@ function dayDials(){
     out.push(`<button type="button" class="v12dial" data-go="ci">${ring(p,col,R.lvl==="good"?"✓":"!")}<span><span class="k">Forme</span><span class="v">${esc(R.label)}</span><span class="s">${esc(R.why&&R.why.length?R.why[0]:"aucun signal de fatigue")}</span></span></button>`); }
   else out.push(`<button type="button" class="v12dial todo" data-go="ci">${ring(0,"var(--warn)","?")}<span><span class="k">Forme</span><span class="v">Check-in à faire</span><span class="s">30 secondes pour adapter la séance</span></span></button>`);
   // 2. séance du jour
-  if(W){ const d=W.days[idx], id=d&&d.main&&d.main.id, done=sessionsOn(TODAY).filter(s=>s.id!=="R0"&&(+s.dur||0)>0), dm=done.reduce((a,s)=>a+(+s.dur||0),0);
-    const nom=id==="RACE"?"Course":id==="R0"||!id?"Repos":(typeof dispName==="function"?dispName(id):(LIB[id]||{}).nom||id), dur=+d.dur||0;
+  if(W){ const d=W.days[idx], done=sessionsOn(TODAY).filter(s=>s.id!=="R0"&&(+s.dur||0)>0), dm=done.reduce((a,s)=>a+(+s.dur||0),0);
+    // même séance que la carte du jour : celle adaptée par le check-in, pas celle du plan brut
+    const ad=!done.length&&typeof todayAdapt==="function"?todayAdapt():null, id=ad?ad.to:d&&d.main&&d.main.id;
+    const nom=id==="RACE"?"Course":id==="R0"||!id?"Repos":(typeof dispName==="function"?dispName(id):(LIB[id]||{}).nom||id), dur=ad?ad.dur:+d.dur||0;
     const p=done.length?1:0, col=done.length?"var(--good)":(LIB[id]||{}).key?"var(--accent)":"var(--v4-1,#2a78d6)";
     out.push(`<button type="button" class="v12dial" data-go="seance">${ring(dur?Math.min(1,dm/dur):p,col,done.length?"✓":dur?fmtMin(dur).replace(" ",""):"—")}<span><span class="k">Séance du jour</span><span class="v">${esc(nom)}</span><span class="s">${done.length?"faite · "+fmtMin(dm):id==="R0"||!id?"récupération":((LIB[id]||{}).key?"séance clé · ":"")+(dur?fmtMin(dur):"")}</span></span></button>`);
     // 3. semaine
