@@ -2534,7 +2534,7 @@ function renderWeek(){
   const rows=W.days.map(d=>{
     if(d.past&&d.main.id!=="RACE"){ const dn=d.done.map(x=>esc((LIB[x.id]||{}).nom||x.id)+" · "+fmtMin(+x.dur||0)+(x.rpe!==""&&x.rpe!=null?" · RPE "+x.rpe:"")).join("<br>");
       return `<tr class="past" style="opacity:.6"><td><b>${DAYS[d.i]}</b><br><span class="muted small">${fmtD(d.date)}</span><br><span class="small muted">jour passé</span></td>
-      <td>${dn?"<span class='tag'>fait</span><br>"+dn:"<span class='muted'>Rien d’enregistré</span>"}${(()=>{ try{ const k=typeof dayCompliance==="function"?dayCompliance(d.date):null; return k?`<br><span class="cpchip ${k.c}">${esc(k.t)}</span>`:""; }catch(e){ return ""; } })()}</td><td class="num">${d.dur?fmtMin(d.dur):"—"}</td><td class="small" colspan="3">${dn?"":"<span class='muted'>Rien d’enregistré : la séance n’est pas reportée. Si tu t’es entraîné, ajoute la séance dans Suivi.</span>"}</td></tr>`; }
+      <td>${dn?"<span class='tag'>fait</span><br>"+dn:"<span class='muted'>Rien d’enregistré</span>"}${(()=>{ try{ const k=typeof dayCompliance==="function"?dayCompliance(d.date):null; return k?`<br><span class="cpchip ${k.c}">${esc(k.t)}</span>${k.why?`<br><span class="small muted">${esc(k.why)}</span>`:""}`:""; }catch(e){ return ""; } })()}</td><td class="num">${d.dur?fmtMin(d.dur):"—"}</td><td class="small" colspan="3">${dn?"":"<span class='muted'>Rien d’enregistré : la séance n’est pas reportée. Si tu t’es entraîné, ajoute la séance dans Suivi.</span>"}</td></tr>`; }
     const s=LIB[d.main.id]||{};const nom=d.main.id==="RACE"?"Course : "+d.main.race.name:dispName(d.main.id);
     const fixed=d.main.id==="RACE"; const ch=dayCHO(d);
     const pin=(S.pins||{})[d.date]||{}, mod=!!(pin.id||(pin.add||[]).length||pin.noGym);
@@ -3267,7 +3267,7 @@ async function dataImport(f){ const m=document.getElementById("dataMsg");
   }catch(e){ m.textContent="Ce fichier n’est pas une copie de données Écoute le Coach."; } }
 setTimeout(()=>{ if(!(window.claude&&typeof window.claude.use==="function")) document.documentElement.classList.add("standalone"); },1500);
 // nouvelle version publiée : le navigateur garde la page en cache ~10 min ; on vérifie et on propose de recharger
-const BUILD="20261129001923";
+const BUILD="20261129142500";
 // nouvelle version : on lit le petit fichier version.json (quelques octets) au lieu de retélécharger toute la page.
 // À chaque publication, mettre la même valeur dans BUILD (ici) et dans version.json.
 let lastUpdCheck=0;
@@ -4640,7 +4640,7 @@ let bilOffset=0;
 function snapPlan(){
   const mon=mondayOf(TODAY); let W; try{ W=buildWeek(mon); }catch(e){ return; }
   S.planLog=S.planLog||{}; let ch=false;
-  W.days.forEach(d=>{ if(d.date<TODAY||d.past) return; const v={id:d.main.id,dur:d.dur||0,gym:d.gym||null,gymDur:d.gym?(+d.gymDur||0):0};
+  W.days.forEach(d=>{ if(d.date<TODAY||d.past) return; const v={id:d.main.id,dur:d.dur||0,gym:d.gym||null,gymDur:d.gym?(+d.gymDur||0):0}; if(d.date===TODAY) v.seen=1;
     if(JSON.stringify(S.planLog[d.date])!==JSON.stringify(v)){ S.planLog[d.date]=v; ch=true; } });
   const old=addDays(TODAY,-180); Object.keys(S.planLog).forEach(k=>{ if(k<old){ delete S.planLog[k]; ch=true; } });
   if(ch) save();
@@ -4657,10 +4657,10 @@ function weekReport(mon){
     if(pl==="R0") st=done.length?["","Séance en plus sur un jour de repos"]:(past||today?["good","Repos respecté"]:["", "À venir"]);
     else if(!done.length) st=past?["bad",gymDone?"Manquée (muscu faite)":"Manquée"]:["","À venir"];
     else if(done.some(s=>s.id===pl||s.planned===pl)) st=["good","Faite"];
-    else { const pk=(LIB[pl]||{}).key||pl==="RACE", dk=done.some(isKeyLog); st=pk&&!dk?["","Autre séance faite à la place"]:!pk&&dk?["warn","Séance dure à la place d’une facile"]:["good","Faite (autre séance)"]; }
+    else { const pk=(LIB[pl]||{}).key||pl==="RACE", dk=done.some(isKeyLog); const pn=(LIB[pl]||{}).nom||pl; st=pk&&!dk?["","Autre séance faite à la place (prévu : "+pn+")"]:!pk&&dk?["warn","Séance dure à la place d’une facile (prévu : "+pn+")"]:["good","Faite (autre séance)"]; }
     const te=done.length&&pl!=="R0"&&pl!=="RACE"?teCheck(pl,done.find(x=>x.teA!=null||x.teAn!=null||x.benefit)||done[0]):null;
     if(d.gym&&!plG&&(past||today||gymDone)) st=[st[0],st[1]+(gymDone?" + muscu":past?", sans la muscu":"")];
-    return {d,done:all,st,te};});
+    return {d,done:all,st,te,sure:!!(PL[d.date]&&PL[d.date].seen)};});
   const plannedMin=W.total+(W.upTot||0), doneMin=logs.reduce((a,s)=>a+(+s.dur||0),0), cur=mon===mondayOf(TODAY), elapsed=cur?diff(mon,TODAY)+1:7;
   const plannedTD=cur?W.days.filter(d=>d.date<=TODAY).reduce((a,d)=>a+(d.main.id==="RACE"?0:(d.dur||0))+(d.gym?(+d.gymDur||0):0)+(d.upDur||0),0):plannedMin;
   const keysPlTD=cur?W.days.filter(d=>d.date<=TODAY&&(d.main.id==="RACE"||(LIB[d.main.id]||{}).key)).length:W.keysPlanned;
@@ -8129,15 +8129,16 @@ function dayCompliance(date){
   // « manquée » seulement si l'appli avait vraiment affiché ce plan ce jour-là (sinon le plan est reconstruit avec les réglages d'aujourd'hui)
   if(!done.length) return (S.planLog||{})[date]?{c:"cp-r",t:"manquée"}:null;
   const p=+r.d.dur||0, q=p?min/p:1;
-  if(r.st&&r.st[0]==="warn") return {c:"cp-o",t:"plus dur que prévu"};
+  // séance dure un jour où le plan prévoyait du facile : on ne le signale que si l'appli a vraiment affiché ce plan le jour même
+  if(r.st&&r.st[0]==="warn"&&r.sure){ const pn=(LIB[pl]||{}).nom||pl; return {c:"cp-o",t:"dure au lieu de facile",why:"prévu ce jour-là : "+pn}; }
   const pct=Math.round(q*100);
   return q>=.8&&q<=1.2?{c:"cp-g",t:"conforme · "+pct+" %"}:(q>=.5&&q<=1.5)?{c:"cp-y",t:pct+" % du prévu"}:{c:"cp-o",t:pct+" % du prévu"};
 }
 window.dayCompliance=dayCompliance;
-const LEG=`<div class="v12leg" aria-label="Légende de conformité"><span class="cp-g"><i></i>conforme (± 20 %)</span><span class="cp-y"><i></i>50-79 % ou 121-150 %</span><span class="cp-o"><i></i>très loin du prévu ou plus dur</span><span class="cp-r"><i></i>manquée</span><span class="cp-n"><i></i>hors plan</span></div>`;
+const LEG=`<div class="v12leg" aria-label="Légende de conformité"><span class="cp-g"><i></i>conforme (± 20 %)</span><span class="cp-y"><i></i>50-79 % ou 121-150 %</span><span class="cp-o"><i></i>très loin du prévu, ou séance dure un jour facile</span><span class="cp-r"><i></i>manquée</span><span class="cp-n"><i></i>hors plan</span></div>`;
 const oldMonth=window.renderMonth;
 if(typeof oldMonth==="function"&&!oldMonth.v12){ const w=function(){ const r=oldMonth.apply(this,arguments);
-    try{ document.querySelectorAll("#moGrid .mcell.past[data-d]").forEach(c=>{ const k=dayCompliance(c.dataset.d); if(!k) return; c.classList.add("cp",k.c); const s=document.createElement("span"); s.className="cpl"; s.textContent=k.t; c.appendChild(s); c.title+=" · "+k.t; });
+    try{ document.querySelectorAll("#moGrid .mcell.past[data-d]").forEach(c=>{ const k=dayCompliance(c.dataset.d); if(!k) return; c.classList.add("cp",k.c); const s=document.createElement("span"); s.className="cpl"; s.textContent=k.t; c.appendChild(s); c.title+=" · "+k.t+(k.why?" ("+k.why+")":""); });
       const g=$("#moGrid"); if(g&&!g.querySelector(".v12leg")) g.insertAdjacentHTML("beforeend",LEG); }catch(e){ console.warn("v12 mois",e); }
     return r; }; w.v12=true; window.renderMonth=w; }
 
