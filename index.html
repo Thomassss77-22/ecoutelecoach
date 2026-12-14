@@ -1559,6 +1559,20 @@ function weekRunMax(m,fp){
   return RUN_MEMO.get(m);
 }
 
+// plus longue sortie vélo d'une semaine (faite pour les jours passés, prévue pour les autres), mémorisée : référence de la sortie longue vélo
+const BIKE_MEMO=new Map(); let bikeFp="";
+function weekBikeMax(m,fp){
+  if(fp!==bikeFp){BIKE_MEMO.clear();bikeFp=fp;}
+  if(!BIKE_MEMO.has(m)){ const W=buildWeek(m);
+    BIKE_MEMO.set(m,W.days.reduce((a,d)=>Math.max(a,d.past?Math.max(0,...(d.done||[]).filter(x=>sessSport(x)==="velo").map(x=>+x.dur||0)):(["E4","E5","D1"].includes(d.main.id)?(d.dur||0):0)),0)); }
+  return BIKE_MEMO.get(m);
+}
+// plus longue sortie vélo des 4 semaines qui précèdent : faite (sorties enregistrées) ou prévue (semaines du plan à partir de celle en cours)
+function recentLongRide(mon){ const fp=memoFp();
+  let lr=S.sessions.filter(x=>x.date<TODAY&&x.date<mon&&x.date>=addDays(mon,-28)&&sessSport(x)==="velo").reduce((a,x)=>Math.max(a,+x.dur||0),0);
+  for(let k=1;k<=4;k++){ const m=addDays(mon,-7*k); if(m>=mondayOf(TODAY)) lr=Math.max(lr,weekBikeMax(m,fp)); }
+  return lr; }
+
 /* ---------- moteur : semaine ---------- */
 // créneaux d'une semaine : ceux propres à cette semaine s'ils existent, sinon les créneaux habituels
 function daysFor(mon){ const w=(S.weekDays||{})[mon]; return Array.isArray(w)&&w.length===7?w:S.settings.days; }
@@ -1831,6 +1845,7 @@ function buildWeek(mon,availOverride,opt={}){
     if(nUp>pick.length) warns.push("Prise de masse : "+(fixed.length+pick.length)+" séance(s) de haut du corps placée(s) sur "+(fixed.length+nUp)+" voulue(s), faute de créneau assez long à 48 h d’écart. Une séance par semaine suffit à garder la masse acquise, pas à en prendre.");
   }
   // durées
+  let lrRef=null; const longRef=()=>lrRef===null?(lrRef=recentLongRide(mon)):lrRef;
   days.forEach(d=>{
     if(d.main.id==="RACE"){d.dur=180;return;}
     if(d.past){d.dur=d.pastDur;d.v="—";d.gymDur=0;return;}
@@ -1849,6 +1864,15 @@ function buildWeek(mon,availOverride,opt={}){
     // affûtage : la sortie longue baisse par paliers (environ 75 % de la plus longue à 2-3 semaines, 60 % ensuite) au lieu de tomber d'un coup à 1 h
     if(phase==="affutage"&&d.main.id==="C3"&&!d.pinned){ const nA=races.find(r=>r.prio==="A"&&r.date>=mon), far=nA&&diff(mon,nA.date)>=14, lr=recentLongRun(mon);
       if(lr){ av=Math.min(av,Math.max(LIB.C3.dS,Math.round(lr*(far?.75:.6)/5)*5)); d.notes.push("affûtage : sortie longue ramenée à environ "+(far?"75":"60")+" % de ta plus longue ("+fmtMin(lr)+")"); } }
+    // sortie longue vélo : en semaine allégée, environ 60 % de ta plus longue sortie récente (2 h au moins ; 2 h 30 sans historique),
+    // car c'est le volume qu'on coupe, pas la fréquence ni l'intensité (Bosquet 2007 : −41 à −60 %) ; hors semaine allégée,
+    // +20 % au plus sur la plus longue sortie des 4 dernières semaines, pour que la durée monte par paliers et non d'un coup
+    if(!RW&&!d.pinned&&["E4","E5","D1"].includes(d.main.id)){
+      const lr=opt.phase||mon<mondayOf(TODAY)?0:longRef();
+      if(deload){ const lim=lr?Math.max(120,Math.round(lr*.6/15)*15):LIB.E4.dS;
+        if(av>lim){ av=lim; d.notes.push("semaine allégée : sortie longue plafonnée à "+(lr?"environ 60 % de ta plus longue sortie récente ("+fmtMin(lr)+")":"2 h 30, faute de sortie longue récente enregistrée")+", en Z2 pure"); } }
+      else if(lr){ const lim=Math.max(LIB[d.main.id].dS,Math.round(lr*1.2/15)*15);
+        if(av>lim){ av=lim; d.notes.push("sortie longue plafonnée : +20 % au plus sur ta plus longue sortie des 4 dernières semaines ("+fmtMin(lr)+")"); } } }
     if(["P2","P3"].includes(d.main.id)) av=Math.min(av,LIB[d.main.id].dS);
     // veille d'une séance dure : sortie facile courte (90 min au plus) pour arriver frais sur l'intensité
     { const vm=EVEMAX[S.settings.level]||90; if(!d.pinned&&["E1","E2","E3"].includes(d.main.id)&&nextKey(d.i)&&days[d.i+1].main.id!=="RACE"&&av>vm){ av=vm; d.notes.push("veille de séance dure : "+fmtMin(vm)+" au plus, pour arriver frais"); } }
@@ -3273,7 +3297,7 @@ async function dataImport(f){ const m=document.getElementById("dataMsg");
   }catch(e){ m.textContent="Ce fichier n’est pas une copie de données Écoute le Coach."; } }
 setTimeout(()=>{ if(!(window.claude&&typeof window.claude.use==="function")) document.documentElement.classList.add("standalone"); },1500);
 // nouvelle version publiée : le navigateur garde la page en cache ~10 min ; on vérifie et on propose de recharger
-const BUILD="20261129161500";
+const BUILD="20261214113000";
 // nouvelle version : on lit le petit fichier version.json (quelques octets) au lieu de retélécharger toute la page.
 // À chaque publication, mettre la même valeur dans BUILD (ici) et dans version.json.
 let lastUpdCheck=0;
