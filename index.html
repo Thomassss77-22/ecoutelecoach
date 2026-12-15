@@ -1168,6 +1168,90 @@ function vmaDist(t,a,b){ const V=runProf().vma; return V?Math.round(V*a/100/3.6*
 function runRaceKmh(d){const o=runProf(); if(o.rec) return d/riegel(o.rec.d,o.rec.t,d)*3600; return o.vma?o.vma*RUN_PV[d]/100:null;}
 // % VMA → équivalent % FTP, pour les couleurs et graphiques communs aux deux sports
 function vmaToF(p){const P=[[50,45],[60,55],[75,75],[85,92],[92,105],[100,118],[110,140]];if(p<=P[0][0])return P[0][1];for(let i=1;i<P.length;i++){if(p<=P[i][0]){const[a,b]=P[i-1],[c,d]=P[i];return Math.round(b+(p-a)/(c-a)*(d-b));}}return 140;}
+/* ---------- plan imposé (exception) : prépa semi-marathon du 7 février 2027 écrite par Roi pour Sisou ----------
+   Pour le compte de Sisou seulement (pseudo, nom ou e-mail contenant « sisou »), ces séances remplacent le plan calculé
+   du 14 décembre 2026 au 7 février 2027. Les jours sans séance sont des jours de repos. Une séance choisie à la main
+   (jour épinglé) et une course enregistrée gardent la priorité. Pour retirer l'exception : vider MP_DAYS. */
+const MP_WHO=/sisou/i, MP_FROM="2026-12-14", MP_TO="2027-02-07";
+const mpOn=()=>{ try{ const P=S.settings.social||{}, u=typeof cloudUser!=="undefined"&&cloudUser?cloudUser:null;
+  return MP_WHO.test([P.handle,P.name,S.settings.name,u&&u.email].filter(Boolean).join(" ")); }catch(e){ return false; } };
+// allure semi visée : sous 1 h 40, soit 4:40-4:45 /km
+const MP_AS=[12.63,12.86];
+const MP_DAYS={
+  "2026-12-15":{ref:"C13"},
+  "2026-12-17":{t:"ld",txt:"45 min EF + 6 lignes droites",mk:h=>[h.E(45),h.LD(6)]},
+  "2026-12-19":{t:"ef",txt:"40 min EF",mk:h=>[h.E(40)]},
+  "2026-12-20":{t:"long",txt:"Sortie longue 1 h 05 EF",mk:h=>[h.E(65,"Sortie longue EF")]},
+  "2026-12-22":{t:"vma",n:10,dist:400,r:75,txt:"10 × 400 m VMA, récup 1 min 15"},
+  "2026-12-24":{t:"seuil",n:3,min:8,r:120,txt:"3 × 8 min seuil, récup 2 min"},
+  "2026-12-26":{t:"ef",txt:"45 min EF",mk:h=>[h.E(45)]},
+  "2026-12-27":{t:"long",txt:"1 h 15 EF, dont les 15 dernières minutes en AS21",mk:h=>[h.E(60),h.AS(15,"15 min AS21")]},
+  "2026-12-29":{t:"km",n:6,dist:1000,r:120,txt:"6 × 1000 m (93-95 % VMA), récup 2 min"},
+  "2026-12-31":{t:"seuil",n:3,min:10,r:120,txt:"3 × 10 min seuil, récup 2 min"},
+  "2027-01-02":{t:"ef",txt:"45 min EF",mk:h=>[h.E(45)]},
+  "2027-01-03":{t:"long",txt:"1 h 20 EF, dont 2 × 10 min AS21 (récup 3 min EF)",mk:h=>[h.E(40),{rep:2,steps:[h.AS(10,"10 min AS21"),h.E(3,"3 min EF","rest")]},h.E(14)]},
+  "2027-01-05":{t:"km",n:5,dist:1200,r:120,txt:"5 × 1200 m (93-95 % VMA), récup 2 min"},
+  "2027-01-07":{t:"as",txt:"2 × 15 min AS21, récup 3 min",mk:h=>[h.WU(20),{rep:2,steps:[h.AS(15,"15 min AS21"),h.TR(180,"Récup 3 min")]},h.CD(10)]},
+  "2027-01-09":{t:"ef",txt:"50 min EF",mk:h=>[h.E(50)]},
+  "2027-01-10":{t:"long",txt:"1 h 25 EF, dont 3 × 10 min AS21 (récup 3 min EF)",mk:h=>[h.E(40),{rep:3,steps:[h.AS(10,"10 min AS21"),h.E(3,"3 min EF","rest")]},h.E(6)]},
+  "2027-01-12":{t:"vma",n:8,dist:400,r:75,txt:"8 × 400 m VMA, récup 1 min 15"},
+  "2027-01-14":{t:"ld",txt:"45 min EF + 6 lignes droites",mk:h=>[h.E(45),h.LD(6)]},
+  "2027-01-16":{rest:"semaine allégée : repos, ou 45 min de vélo tranquille"},
+  "2027-01-17":{t:"test10",txt:"Test 10 km à fond (course officielle ou seule, sur parcours plat)",mk:h=>[h.WU(20),h.MAX(h.t10,"10 km à fond"),h.CD(10)]},
+  "2027-01-19":{t:"seuilkm",n:4,dist:2000,r:150,txt:"4 × 2000 m seuil, récup 2 min 30"},
+  "2027-01-21":{t:"as",txt:"3 × 12 min AS21, récup 2 min",mk:h=>[h.WU(20),{rep:3,steps:[h.AS(12,"12 min AS21"),h.TR(120,"Récup 2 min")]},h.CD(10)]},
+  "2027-01-23":{t:"ef",txt:"45 min EF",mk:h=>[h.E(45)]},
+  "2027-01-24":{t:"long",txt:"1 h 35 EF, dont 2 × 20 min AS21 (récup 5 min EF)",mk:h=>[h.E(40),{rep:2,steps:[h.AS(20,"20 min AS21"),h.E(5,"5 min EF","rest")]},h.E(5)]},
+  "2027-01-26":{t:"km",n:6,dist:1000,r:105,txt:"6 × 1000 m (93-95 % VMA), récup 1 min 45"},
+  "2027-01-28":{t:"as",txt:"8 km continus en AS21",mk:h=>[h.WU(20),h.AS(h.as8/60,"8 km AS21"),h.CD(10)]},
+  "2027-01-30":{t:"ef",txt:"40 min EF",mk:h=>[h.E(40)]},
+  "2027-01-31":{t:"long",txt:"1 h 15 EF, dont 20 min AS21",mk:h=>[h.E(45),h.AS(20,"20 min AS21"),h.E(10)]},
+  "2027-02-02":{t:"rappel",txt:"35 min EF + 5 × 1 min allure 1000 m, récup 1 min",mk:h=>[h.E(35),{rep:5,steps:[h.Q(60,93,95,"1 min allure 1000 m"),h.TR(60,"Récup 1 min")]}]},
+  "2027-02-04":{t:"as",txt:"30 min EF + 2 × 5 min AS21",mk:h=>[h.E(30),{rep:2,steps:[h.AS(5,"5 min AS21"),h.E(2,"2 min facile","rest")]}]},
+  "2027-02-05":{rest:"affûtage : repos complet"},
+  "2027-02-06":{t:"veille",txt:"20 min très facile + 3 lignes droites",mk:h=>[h.E(20,"Très facile"),h.LD(3)]},
+  "2027-02-07":{t:"semi",txt:"Semi-marathon",mk:h=>[h.WU(15),h.AS(h.as21/60,"Semi-marathon")]}
+};
+// séances à répétitions : échauffement 20 min, retour au calme 10 min
+const mpReps=(o,h)=>{ const [sa,sb]=SEUIL(), ab=o.t==="vma"?[98,102]:o.t==="km"?[93,95]:[sa+1,sb+1], nm=o.min?o.min+" min seuil":(o.dist>=1000?o.dist.toLocaleString("fr-FR"):o.dist)+" m";
+  const d=o.min?o.min*60:h.tD(o.dist,(ab[0]+ab[1])/2), r=o.r%60?Math.floor(o.r/60)+" min "+String(o.r%60).padStart(2,"0"):o.r/60+" min";
+  return [h.WU(20),{rep:o.n,steps:[h.Q(d,ab[0],ab[1],nm),h.TR(o.r,"Récup "+r)]},h.CD(10)]; };
+function mpLib(){
+  const V=()=>(runProf().vma)||15, ef="EF : "+vmaPace(60,70)+", aisance respiratoire (tu peux parler)", as="AS21 : allure semi visée, "+fmtPace(MP_AS[1]).replace(" /km","")+"-"+fmtPace(MP_AS[0])+" (passer sous 1 h 40)";
+  const NOM={ef:"Footing EF",ld:"Footing EF + lignes droites",long:"Sortie longue",vma:"VMA courte",km:"Fractionné 93-95 % VMA",seuil:"Seuil",seuilkm:"Seuil",as:"Allure semi (AS21)",test10:"Test 10 km",rappel:"Footing + rappels d’allure",veille:"Veille de course",semi:"Semi-marathon"};
+  const CAT={ef:"course",ld:"course",long:"c_long",vma:"c_vma",km:"c_vma",seuil:"c_seuil",seuilkm:"c_seuil",as:"ssemi",test10:"c_test",rappel:"course",veille:"course_prep",semi:"c_test"};
+  const INT=o=>{ const [a,b]=SEUIL();
+    if(o.t==="vma") return "Échauffement 20 min, retour au calme 10 min · "+vmaSplit(o.dist,98,102)+" (98-102 % VMA)";
+    if(o.t==="km") return "Échauffement 20 min, retour au calme 10 min · "+vmaSplit(o.dist,93,95)+" (93-95 % VMA)";
+    if(o.t==="seuil") return "Échauffement 20 min, retour au calme 10 min · seuil "+vmaPace(a+1,b+1);
+    if(o.t==="seuilkm") return "Échauffement 20 min, retour au calme 10 min · "+vmaSplit(o.dist,a+1,b+1)+" (seuil)";
+    if(o.t==="as") return (/^\d+ ×/.test(o.txt)||/^8 km/.test(o.txt)?"Échauffement 20 min, retour au calme 10 min · ":"")+as+" · "+ef;
+    if(o.t==="long"&&/AS21/.test(o.txt)) return ef+" · "+as;
+    if(o.t==="rappel") return ef+" · allure 1000 m : "+vmaPace(93,95);
+    if(o.t==="test10") return "Échauffement 20 min avec 3 accélérations, 10 km à fond et régulier, 10 min de retour au calme · reporte le chrono dans Réglages (record)";
+    if(o.t==="semi") return as+" · départ prudent, 1er km à peine plus lent";
+    return ef; };
+  const T=o=>{ const st=runSteps("__mp",false,0,o); return st?Math.max(20,Math.ceil(sumSteps(st)/300-.05)*5):45; };
+  Object.entries(MP_DAYS).forEach(([date,o])=>{ if(o.ref||o.rest) return; const id="MP"+date.replace(/-/g,"");
+    const e={id,mp:o,nom:NOM[o.t]||"Séance",cat:CAT[o.t]||"course",sport:"course",key:["vma","km","seuil","seuilkm","as","test10","semi"].includes(o.t),phases:[],
+      obj:"Plan de Roi pour le semi-marathon du 7 février 2027.",int:INT(o),court:o.txt+".",long:o.txt+".",dS:0,dL:0};
+    Object.defineProperty(LIB,id,{value:e,enumerable:false,configurable:true,writable:true});
+    try{ e.dS=e.dL=T(o); }catch(err){ e.dS=e.dL=45; } }); }
+// étapes .fit d'une séance du plan (outils de runSteps)
+function mpSteps(o,h){ const V=(runProf().vma)||15, p=k=>k/V*100;
+  Object.assign(h,{tD:(m,pct)=>Math.round(m/(V*pct/100/3.6)),
+    AS:(min,n)=>({n,d:Math.round(min*60),v:[p(MP_AS[0]),p(MP_AS[1])],lo:vmaToF(p(MP_AS[0])),hi:vmaToF(p(MP_AS[1])),int:"active"}),
+    LD:k=>({rep:k,steps:[h.MAX(20,"Ligne droite 20 s"),h.TR(60,"Retour au pas 1 min")]}),
+    as8:Math.round(8/((MP_AS[0]+MP_AS[1])/2)*3600), as21:Math.round(21.0975/((MP_AS[0]+MP_AS[1])/2)*3600),
+    t10:(()=>{ const k=runRaceKmh(10)||V*.87; return Math.round(10/k*3600); })()});
+  return o.mk?o.mk(h):mpReps(o,h); }
+// remplace les jours à venir d'une semaine par le plan ; renvoie true si la semaine est concernée
+function mpApply(days,mon){ if(addDays(mon,6)<MP_FROM||mon>MP_TO) return false; let any=false;
+  days.forEach(d=>{ if(d.date<MP_FROM||d.date>MP_TO) return; any=true; if(d.past||d.pinned||(d.main&&d.main.id==="RACE")) return;
+    const o=MP_DAYS[d.date], id=o&&o.ref?o.ref:o&&!o.rest?"MP"+d.date.replace(/-/g,""):"R0", L=LIB[id]||{};
+    Object.assign(d,{main:{id},extra:[],gym:null,up:null,gymDur:0,upDur:0,addDur:0,pinAdd:null,keyK:!!L.key,v:"courte",notes:o&&o.rest?[o.rest]:[],
+      dur:id==="R0"?0:id==="C13"?L.dS:(L.dS||45)}); });
+  return any; }
 function buildLib(){
   const f=S.settings.ftp, fc=fcRef();
   const W=p=>Math.round(f*p/100);
@@ -1294,6 +1378,7 @@ function buildLib(){
   // course à pied : la durée annoncée d'une séance à structure fixe est celle de sa structure (échauffement et retour au calme compris), arrondie à 5 min
   try{ ["C5","C6","C7","C8","C9","C10","C11","C12"].forEach(id=>{ if(!LIB[id]) return; const a=runSteps(id,false), b=runSteps(id,true);
     if(a) LIB[id].dS=Math.round(sumSteps(a)/300)*5; if(b) LIB[id].dL=Math.max(LIB[id].dS,Math.round(sumSteps(b)/300)*5); }); }catch(e){ console.error(e); }
+  try{ mpLib(); }catch(e){ console.error(e); }
 }
 
 /* ---------- bibliothèque course à pied ---------- */
@@ -2077,6 +2162,11 @@ function buildWeek(mon,availOverride,opt={}){
     // toujours au-delà : la séance de haut du corps gardée passe à sa version courte
     if(total+ut>hc) days.filter(d=>!d.past&&!d.pinned).forEach(d=>{ if(d.main.id==="H1"&&d.dur>LIB.H1.dS){ ut-=d.dur-LIB.H1.dS; d.dur=LIB.H1.dS; } else if(d.upDur>LIB.H1.dS){ ut-=d.upDur-LIB.H1.dS; d.upDur=LIB.H1.dS; } });
     var upTot=ut; }
+  // plan imposé (exception, voir MP_DAYS) : remplace les jours à venir de la semaine
+  if(!opt.phase&&mpOn()&&mpApply(days,mon)){ total=days.reduce((s,d)=>s+(+d.dur||0)+(d.gymDur||0)+(d.addDur||0)-upMin(d)+(d.upDur||0),0)-days.filter(d=>d.main&&d.main.id==="RACE").reduce((s,d)=>s+(+d.dur||0),0)+raceMin;
+    upTot=days.reduce((s,d)=>s+upMin(d),0); if(total>cap){ cap=total; capWhy="plan préparé par Roi"; }
+    warns.length=0; warns.push("Plan préparé par Roi pour le semi-marathon du 7 février : il remplace le plan calculé jusqu’à la course. Tu peux toujours changer une séance à la main.");
+    days.forEach(d=>{ if(!d.past&&d.main) d.keyK=!!(LIB[d.main.id]||{}).key; }); }
   const W={mon,phase,deload,days,cap,capWhy,total,upTot,warns,keysPlanned:days.filter(isKey).length,shock,load:LC,RW,goal};
   if(!opt.phase) applyEdits(W);
   if(!opt.phase&&(W.edited||days.some(d=>d.pinned||d.pinAdd))) W.checks=validateWeek(W);
@@ -3297,7 +3387,7 @@ async function dataImport(f){ const m=document.getElementById("dataMsg");
   }catch(e){ m.textContent="Ce fichier n’est pas une copie de données Écoute le Coach."; } }
 setTimeout(()=>{ if(!(window.claude&&typeof window.claude.use==="function")) document.documentElement.classList.add("standalone"); },1500);
 // nouvelle version publiée : le navigateur garde la page en cache ~10 min ; on vérifie et on propose de recharger
-const BUILD="20261214113000";
+const BUILD="20261216000500";
 // nouvelle version : on lit le petit fichier version.json (quelques octets) au lieu de retélécharger toute la page.
 // À chaque publication, mettre la même valeur dans BUILD (ici) et dans version.json.
 let lastUpdCheck=0;
@@ -4823,7 +4913,7 @@ function wkSteps(id,variant,dur){
       return [{n:"Marche active",d:m(5),lo:30,hi:45,int:"warmup"},w?{rep:n,steps:[{n:"Course très facile "+r+" min",d:m(r),lo:55,hi:68,hr:[65,75],int:"active"},walk(w)]}:{n:"Course continue très facile",d:m(r),lo:55,hi:68,hr:[65,75],int:"active"},{n:"Marche",d:m(5),lo:30,hi:45,int:"cooldown"}]; }
     case "C1": return [{n:"Footing facile",d:m(D),lo:55,hi:70,hr:[65,78],int:"active"}];
     case "C2": return [{n:"Footing facile",d:m(Math.max(10,D-15)),lo:55,hi:70,hr:[65,78],int:"warmup"},{rep:6,steps:[{n:"15 s rapide relâché",d:15,lo:null,hi:null,int:"active"},{n:"Marche 1 min",d:60,lo:40,hi:45,int:"rest"}]},{n:"Footing facile",d:m(5),lo:55,hi:70,hr:[65,78],int:"cooldown"}];
-    default: return /^C\d+$/.test(id)?runSteps(id,L,D):null;
+    default: return /^C\d+$/.test(id)||(LIB[id]&&LIB[id].mp)?runSteps(id,L,D):null;
     case "M1": return strength([["Goblet squat 12-15",L?3:2,90],["Fentes 12/jambe",L?3:2,90],["Hip thrust 12-15",L?3:2,90],["SDT roumain 12",L?3:2,90],...(L?[["Mollets 15",3,60],["Tirage dos 12",3,90]]:[]),["Gainage 40 s",3,30]]);
     case "M2": return strength([["Demi-squat 4-6 lourd",4,180],["Fente bulgare 6/jambe",3,120],["SDT roumain 6",3,120],...(L?[["Squat jump x3",3,90],["Mollets 10",3,60]]:[]),["Gainage 45 s",3,30]]);
     case "H1": return strength([["Développé couché 6-10",4,150],["Tractions / tirage 6-10",4,150],["Développé militaire 8-12",3,120],["Rowing 8-12",3,120],...(L?[["Développé incliné 8-12",3,120],["Élévations latérales 12-20",3,60]]:[]),["Curl 10-15",2,60],["Extension triceps 10-15",2,60]]);
@@ -4846,6 +4936,7 @@ function runSteps(id,L,D){
   const MAX=(sec,n)=>({n,d:sec,lo:null,hi:null,int:"active"});
   // durée d'un 1 000 m ou de 5 km à une allure donnée
   const tKm=(km,dist)=>{const k=runRaceKmh(km);return k?Math.round(dist/k*3600):Math.round(dist*240);};
+  { const mpo=arguments[3]||(LIB[id]&&LIB[id].mp); if(mpo) return mpSteps(mpo,{E,WU,CD,TR,Q,SP,MAX,m,tKm}); }
   switch(id){
     case "C3": return [E(D,"Sortie longue")];
     case "C4": { if(!L) return [E(30),{rep:2,steps:[SP(m(20),42.195,"20 min allure marathon"),E(5,"Facile","rest")]},CD(10)]; const bl=tKm(42.195,5)/60+6, Dm=D||150, n=Math.max(2,Math.min(3,Math.floor((Dm-40-10)/bl))), w=Math.max(20,Math.min(40,Dm-10-n*bl));
@@ -5003,7 +5094,7 @@ async function offerZip(files,zipName,msgEl){
   catch(e){ say(e&&e.code==="declined"?"Téléchargement annulé.":e&&e.code==="rate_limited"?"Une autre fenêtre de téléchargement est ouverte, réessaie dans un instant.":"Téléchargement impossible ("+((e&&e.code)||"erreur")+")."); }
 }
 // contenu d'une séance pour sa durée réelle : textes générés depuis la structure, pour que le contenu et la durée affichée disent toujours la même chose
-function contentText(id,v,dur){ const L=LIB[id]; if(!L) return ""; const D=fmtMin(dur||0);
+function contentText(id,v,dur){ const L=LIB[id]; if(!L) return ""; if(L.mp) return L.court; const D=fmtMin(dur||0);
   const C={E1:D+" très souple, cadence libre, sur le plat.",E2:D+" en endurance fondamentale (Z2) : régulier, tu peux parler.",E4:D+" en Z2, terrain varié ; mange dès la 1re heure.",
     C1:D+" de footing facile, terrain souple.",C3:D+" en endurance fondamentale, terrain varié."+(dur>=75?" Glucides 30 à 60 g/h au-delà de 1 h 15.":"")};
   if(C[id]&&dur) return C[id];
