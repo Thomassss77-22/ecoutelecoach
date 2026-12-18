@@ -34,6 +34,8 @@ Le site n'accepte que les comptes avec e-mail inscrits dans la table `members`. 
 
 Le site est servi par GitHub Pages depuis `main`. À chaque publication, mettre la même valeur dans `BUILD` (index.html) et dans `version.json` : c'est ce petit fichier que l'appli lit pour proposer la mise à jour.
 
+Dessins d'exercices : Everkinetic, licence CC BY-SA 4.0 (`vendor/exos`, voir `vendor/exos/LICENSE.md`). Carte des muscles : tracés de react-native-body-highlighter, licence MIT (`vendor/body-highlighter-LICENSE`).
+
 Bibliothèques hébergées dans le dépôt : `vendor/supabase-2.119.2.js` (supabase-js, licence MIT) et la police Archivo (`vendor/fonts`, licence SIL OFL).
 
 La synchronisation automatique Garmin ou Strava n'existe que dans la version de l'application ouverte depuis Claude.
