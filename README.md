@@ -11,6 +11,7 @@ Application d'entraînement pour le cyclisme sur route (courses de 90 à 130 km)
 - Import des sorties (.fit, .tcx, .gpx, export complet Garmin en .zip) et analyse détaillée de chaque séance, avec « Ce que la séance t'a apporté » : dose utile réalisée, apport au bloc, efficacité en montée, seuil aérobie mesuré par la VFC.
 - Suivi → « Ma progression » : profil par qualité, efficacité en montée sur 12 semaines, montées de référence, seuil aérobie (DFA-α1), apport au bloc, projection de la forme jusqu'à l'objectif, test sous-maximal de Lamberts.
 - Séances à télécharger en .fit pour une montre ou un compteur Garmin.
+- Onglet **Entraînement** (musculation) : séance en direct avec chronomètre, valeurs de la dernière fois, charge conseillée (double progression), RIR ou RPE par série, séries d'échauffement, dégressives et à l'échec, supersets, minuteur de repos (son, vibration, notification), records détectés pendant la séance ; routines et dossiers, programmes prêts à l'emploi (dont la prise de masse hiver 2026-2027) ; bibliothèque de 180 exercices et exercices perso ; historique avec calendrier, statistiques (volume, séries par muscle, carte du corps, 1RM estimés), mesures et photos de progression, calculateurs de disques et de 1RM, import et export au format Hevy (.csv). Chaque séance terminée rejoint les activités (charge, semaine, fil de la Communauté).
 
 ## Site privé entre amis
 
