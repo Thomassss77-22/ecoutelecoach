@@ -34,7 +34,7 @@ Le site n'accepte que les comptes avec e-mail inscrits dans la table `members`. 
 
 Le site est servi par GitHub Pages depuis `main`. À chaque publication, mettre la même valeur dans `BUILD` (index.html) et dans `version.json` : c'est ce petit fichier que l'appli lit pour proposer la mise à jour.
 
-Dessins d'exercices : Everkinetic, licence CC BY-SA 4.0 (`vendor/exos`, voir `vendor/exos/LICENSE.md`). Carte des muscles : tracés de react-native-body-highlighter, licence MIT (`vendor/body-highlighter-LICENSE`).
+Animations 3D d'exercices : ExerciseDB par AscendAPI (version gratuite, usage personnel non commercial, crédit obligatoire ; les GIF sont chargés depuis static.exercisedb.dev, rien n'est stocké ici). Dessins de secours : Everkinetic, licence CC BY-SA 4.0 (`vendor/exos`, voir `vendor/exos/LICENSE.md`). Carte des muscles : tracés de react-native-body-highlighter, licence MIT (`vendor/body-highlighter-LICENSE`).
 
 Bibliothèques hébergées dans le dépôt : `vendor/supabase-2.119.2.js` (supabase-js, licence MIT) et la police Archivo (`vendor/fonts`, licence SIL OFL).
 
