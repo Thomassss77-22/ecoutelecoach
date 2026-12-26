@@ -1218,7 +1218,7 @@ const mpReps=(o,h)=>{ const [sa,sb]=SEUIL(), ab=o.t==="vma"?[98,102]:o.t==="km"?
   return [h.WU(20),{rep:o.n,steps:[h.Q(d,ab[0],ab[1],nm),h.TR(o.r,"Récup "+r)]},h.CD(10)]; };
 function mpLib(){
   const V=()=>(runProf().vma)||15, ef="EF : "+vmaPace(60,70)+", aisance respiratoire (tu peux parler)", as="AS21 : allure semi visée, "+fmtPace(MP_AS[1]).replace(" /km","")+"-"+fmtPace(MP_AS[0])+" (passer sous 1 h 40)";
-  const NOM={ef:"Footing EF",ld:"Footing EF + lignes droites",long:"Sortie longue",vma:"VMA courte",km:"Fractionné 93-95 % VMA",seuil:"Seuil",seuilkm:"Seuil",as:"Allure semi (AS21)",test10:"Test 10 km",rappel:"Footing + rappels d’allure",veille:"Veille de course",semi:"Semi-marathon"};
+  const NOM={ef:"Footing EF",ld:"Footing EF + lignes droites",long:"Sortie longue",vma:"VMA",km:"VMA longue",seuil:"Seuil",seuilkm:"Seuil",as:"Allure semi (AS21)",test10:"Test 10 km",rappel:"Footing + rappels d’allure",veille:"Veille de course",semi:"Semi-marathon"};
   const CAT={ef:"course",ld:"course",long:"c_long",vma:"c_vma",km:"c_vma",seuil:"c_seuil",seuilkm:"c_seuil",as:"ssemi",test10:"c_test",rappel:"course",veille:"course_prep",semi:"c_test"};
   const INT=o=>{ const [a,b]=SEUIL();
     if(o.t==="vma") return "Échauffement 20 min, retour au calme 10 min · "+vmaSplit(o.dist,98,102)+" (98-102 % VMA)";
@@ -1233,13 +1233,13 @@ function mpLib(){
     return ef; };
   const T=o=>{ const st=runSteps("__mp",false,0,o); return st?Math.max(20,Math.ceil(sumSteps(st)/300-.05)*5):45; };
   Object.entries(MP_DAYS).forEach(([date,o])=>{ if(o.ref||o.rest) return; const id="MP"+date.replace(/-/g,"");
-    const e={id,mp:o,nom:(NOM[o.t]||"Séance")+(o.n?" "+o.n+" × "+(o.min?o.min+" min":o.dist+" m"):""),cat:CAT[o.t]||"course",sport:"course",key:["vma","km","seuil","seuilkm","as","test10","semi"].includes(o.t),phases:[],
+    const e={id,mp:o,nom:(NOM[o.t]||"Séance")+(o.n?" "+o.n+" × "+(o.min?o.min+" min":o.dist.toLocaleString("fr-FR").replace(/\s/g," ")+" m"):""),cat:CAT[o.t]||"course",sport:"course",key:["vma","km","seuil","seuilkm","as","test10","semi"].includes(o.t),phases:[],
       obj:"Plan de Roi pour le semi-marathon du 7 février 2027.",int:INT(o),court:o.txt+".",long:o.txt+".",dS:0,dL:0};
     Object.defineProperty(LIB,id,{value:e,enumerable:false,configurable:true,writable:true});
     try{ e.dS=e.dL=T(o); }catch(err){ e.dS=e.dL=45; } }); }
-// séances du plan imposé dans les listes « type de séance » (elles ne sont pas dans la bibliothèque) ; cur = type déjà choisi, à garder visible
-function mpOpts(cur){ const ids=Object.keys(MP_DAYS).map(d=>"MP"+d.replace(/-/g,"")).filter(id=>LIB[id]&&(mpOn()||id===cur)); if(!ids.length) return "";
-  return `<optgroup label="Plan de Roi (semi du 7 février)">${ids.map(id=>{ const d=id.slice(2,6)+"-"+id.slice(6,8)+"-"+id.slice(8,10);
+// séance datée du plan imposé déjà choisie comme type (cur) : gardée visible dans la liste
+function mpOpts(cur){ const ids=Object.keys(MP_DAYS).map(d=>"MP"+d.replace(/-/g,"")).filter(id=>LIB[id]&&id===cur); if(!ids.length) return "";
+  return `<optgroup label="Séance du plan">${ids.map(id=>{ const d=id.slice(2,6)+"-"+id.slice(6,8)+"-"+id.slice(8,10);
     return `<option value="${id}"${id===cur?" selected":""}>${esc(parse(d).toLocaleDateString("fr-FR",{day:"numeric",month:"short"})+" : "+LIB[id].mp.txt)}</option>`; }).join("")}</optgroup>`; }
 // étapes .fit d'une séance du plan (outils de runSteps)
 function mpSteps(o,h){ const V=(runProf().vma)||15, p=k=>k/V*100;
@@ -1350,7 +1350,7 @@ function buildLib(){
       obj:"Recaler la FTP et les zones toutes les 6-8 semaines ; mesurer la durabilité.",int:"Efforts maximaux",
       court:"Échauffement 20 min, 3 × 10 s sprint, 5 min maximal, 10 min Z1, 20 min maximal. FTP ≈ 95 % de la puissance sur 20 min (convention de terrain, imprécise chez certains). Pas de version de 45 min : un test raccourci fausse les zones.",
       long:"Version durabilité : refaire le 5 min maximal après 2 h 30 en Z2 (≈ 2 000 kJ) et comparer à la valeur à frais. Repère indicatif, pas de norme validée : une baisse nettement plus forte que celle mesurée chez des cyclistes entraînés (environ 3 % sur 20 min, 10 % sur 6 min après ~4 h) signale une durabilité à travailler."},
-    ...runLib(),
+    ...runLib(),...rxLib(),
     {id:"C1",nom:"Footing",cat:"course",sport:"course",key:false,phases:PHASES,dS:25,dL:75,
       obj:"Endurance générale et charge osseuse, sans fatigue spécifique.",int:"FC < "+Math.round(runProf().fcmax*.78)+" bpm (78 % de ta FC max de course) · repère d’allure "+vmaPace(60,70)+" · RPE 2-3",
       court:"25-35 min, terrain souple.",long:"45-75 min selon l’objectif (5 km : 45 min ; 10 km : 50 ; semi : 1 h ; marathon et trail : 1 h 15). Augmentation progressive du volume de course (repère de prudence : environ +10 % par semaine, règle de terrain non démontrée)."},
@@ -1382,8 +1382,46 @@ function buildLib(){
   // course à pied : la durée annoncée d'une séance à structure fixe est celle de sa structure (échauffement et retour au calme compris), arrondie à 5 min
   try{ ["C5","C6","C7","C8","C9","C10","C11","C12"].forEach(id=>{ if(!LIB[id]) return; const a=runSteps(id,false), b=runSteps(id,true);
     if(a) LIB[id].dS=Math.round(sumSteps(a)/300)*5; if(b) LIB[id].dL=Math.max(LIB[id].dS,Math.round(sumSteps(b)/300)*5); }); }catch(e){ console.error(e); }
+  RX.forEach(([id])=>{ try{ LIB[id].dS=LIB[id].dL=Math.round(sumSteps(runSteps(id,false))/300)*5; }catch(e){ console.error(e); } });
   try{ mpLib(); }catch(e){ console.error(e); }
 }
+
+/* ---------- séances types de course supplémentaires ----------
+   Choisies à la main (plan, journal, .fit) ; le plan automatique garde ses séances de référence C3-C16.
+   Champs : id, nom, type d'allure, corps de séance, échauffement et retour au calme en minutes. r = récup en secondes. */
+const RS=r=>r%60?(r>60?Math.floor(r/60)+" min "+String(r%60).padStart(2,"0"):r+" s"):r/60+" min";
+const RX=[
+  ["C20","Seuil 3 × 8 min","seuil",{n:3,min:8,r:120}], ["C21","Seuil 3 × 10 min","seuil",{n:3,min:10,r:120}], ["C22","Seuil 3 × 12 min","seuil",{n:3,min:12,r:120}],
+  ["C23","Seuil 5 × 6 min","seuil",{n:5,min:6,r:60}], ["C24","Seuil 6 × 5 min","seuil",{n:6,min:5,r:60}], ["C25","Seuil 2 × 15 min","seuil",{n:2,min:15,r:180}],
+  ["C26","Seuil 2 × 20 min","seuil",{n:2,min:20,r:180}], ["C27","Seuil 4 × 2 000 m","seuil",{n:4,dist:2000,r:150}],
+  ["C30","VMA 12 × 200 m","vmac",{n:12,dist:200,r:45}], ["C31","VMA 8 × 400 m","vma",{n:8,dist:400,r:75}], ["C32","VMA 10 × 400 m","vma",{n:10,dist:400,r:75}],
+  ["C33","VMA 10 × 1 min","vma",{n:10,min:1,r:60}], ["C34","VMA 5 × 3 min","vmal",{n:5,min:3,r:120}], ["C35","VMA longue 6 × 1 000 m","vmal",{n:6,dist:1000,r:120}], ["C36","VMA longue 5 × 1 200 m","vmal",{n:5,dist:1200,r:120}],
+  ["C37","VMA pyramide 1-2-3-2-1 min","vmal",{pyr:[1,2,3,2,1]}],
+  ["C40","Allure 5 km : 5 × 1 000 m","a5",{n:5,dist:1000,r:120}], ["C41","Allure 10 km : 4 × 2 000 m","a10",{n:4,dist:2000,r:120}],
+  ["C42","Allure semi 3 × 12 min","a21",{n:3,min:12,r:120}], ["C43","Allure semi : 8 km continus","a21",{dist:8000}], ["C44","Allure marathon : 10 km continus","a42",{dist:10000}],
+  ["C45","Sortie longue, 15 min finales allure semi","l21",{a:60,n:1,min:15,r:0,z:0}], ["C46","Sortie longue, 20 min allure semi","l21",{a:45,n:1,min:20,r:0,z:10}],
+  ["C47","Sortie longue, 2 × 10 min allure semi","l21",{a:40,n:2,min:10,r:180,z:14}], ["C48","Sortie longue, 2 × 20 min allure semi","l21",{a:40,n:2,min:20,r:300,z:5}],
+  ["C50","Côtes 10 × 30 s","cote",{n:10,sec:30,r:90}], ["C51","Côtes 6 × 2 min","cote",{n:6,sec:120,r:150}],
+  ["C52","Footing + 5 × 1 min rapide","rappel",{n:5,min:1,r:60}], ["C53","Test 10 km","test",{dist:10000}]];
+const RXK={a5:5,a10:10,a21:21.0975,a42:42.195,l21:21.0975}, RXP={vma:[98,102],vmac:[100,105],vmal:[93,97],rappel:[93,95]};
+function rxSteps(t,o,h){ const [sa,sb]=SEUIL(), km=RXK[t], ab=t==="seuil"?[sa+1,sb+1]:RXP[t], V=(runProf().vma)||15;
+  const nm=o.dist?(o.dist>=5000?o.dist/1000+" km":o.dist.toLocaleString("fr-FR")+" m"):o.sec?"Côte "+RS(o.sec):o.min+" min";
+  const d=o.dist?(km?h.tKm(km,o.dist/1000):ab?Math.round(o.dist/(V*(ab[0]+ab[1])/200/3.6)):h.tKm(10,o.dist/1000)):o.sec||(o.min||0)*60;
+  const X=()=>km?h.SP(d,km,nm):ab?h.Q(d,ab[0],ab[1],nm):h.MAX(d,nm);
+  if(t==="l21") return [h.E(o.a),...(o.n>1?[{rep:o.n,steps:[X(),h.E(o.r/60,"Facile","rest")]}]:[X()]),...(o.z?[h.E(o.z)]:[])];
+  if(t==="rappel") return [h.E(35),{rep:o.n,steps:[X(),h.TR(o.r)]},h.CD(5)];
+  if(o.pyr) return [h.WU(20),...o.pyr.flatMap((k,i)=>[h.Q(k*60,ab[0],ab[1],k+" min"),...(i<o.pyr.length-1?[h.TR(Math.max(60,k*45))]:[])]),h.CD(10)];
+  return [h.WU(t==="seuil"?15:20),o.n?{rep:o.n,steps:[X(),h.TR(o.r,t==="cote"?"Descente trot":"Récup "+RS(o.r))]}:X(),h.CD(10)]; }
+function rxLib(){ const PH=["base","construction","specifique","affutage","competition"], [sa,sb]=SEUIL(), ef="endurance "+vmaPace(62,75);
+  const rp=k=>{ const v=runRaceKmh(k); return v?fmtPace(v):"à calculer : renseigne ta VMA ou un record dans Réglages"; };
+  const CAT={seuil:"c_seuil",vma:"c_vma",vmac:"c_vma",vmal:"c_vma",a5:"c_spec",a10:"c_spec",a21:"c_spec",a42:"c_spec",l21:"c_spec",cote:"c_cotes",rappel:"course",test:"c_test"};
+  const OBJ={seuil:"Accumuler du temps au seuil, avec de courtes récupérations.",vma:"Développer la VO2max et la vitesse.",vmac:"Vitesse et foulée, sur des répétitions très courtes.",vmal:"Passer du temps près de la VO2max.",
+    a5:"Se caler sur l’allure du 5 km.",a10:"Se caler sur l’allure du 10 km.",a21:"Se caler sur l’allure du semi-marathon.",a42:"Se caler sur l’allure du marathon.",l21:"Tenir l’allure du semi dans une sortie longue, avec de la fatigue.",
+    cote:"Force et puissance de la foulée.",rappel:"Footing avec quelques rappels d’allure, sans vraie fatigue.",test:"Mesurer ton niveau : reporte le chrono dans Réglages (record)."};
+  return RX.map(([id,nom,t,o])=>{ const I=t==="seuil"?"Seuil : "+(o.dist?vmaSplit(o.dist,sa+1,sb+1):vmaPace(sa+1,sb+1))+" · RPE 6-7":RXP[t]?(o.dist?vmaSplit(o.dist,...RXP[t]):vmaPace(...RXP[t]))+(o.dist?" ("+RXP[t].join("-")+" % VMA)":"")+(t==="rappel"?" · le reste en "+ef:" · RPE 8-9"):RXK[t]?"Allure visée : "+rp(RXK[t])+(t==="l21"?" · le reste en "+ef:""):t==="cote"?"Montée forte mais régulière · RPE 8-9 · récupération en descente":"À fond et régulier · RPE 9-10";
+    const u=o.dist?(o.dist>=5000?o.dist/1000+" km":o.dist.toLocaleString("fr-FR")+" m"):o.sec?RS(o.sec):o.min+" min", b=o.pyr?o.pyr.join("-")+" min vite, récup trot":(o.n>1?o.n+" × ":"")+u+(o.r?" récup "+RS(o.r):""), al=t==="l21"?" à l’allure semi":"";
+    const txt=t==="l21"?o.a+" min d’endurance, "+b.replace(" récup",al+" récup")+(o.r?"":al)+(o.z?", "+o.z+" min d’endurance":"")+".":t==="rappel"?"35 min d’endurance, "+b+", 5 min de retour.":(t==="seuil"?15:20)+" min d’échauffement, "+b+(t==="test"?" à fond":"")+", 10 min de retour.";
+    return {id,nom,rx:[t,o],cat:CAT[t],sport:"course",key:t!=="rappel",phases:PH,dS:60,dL:60,obj:OBJ[t],int:I,court:txt,long:txt}; }); }
 
 /* ---------- bibliothèque course à pied ---------- */
 function runLib(){
@@ -2699,7 +2737,7 @@ function renderWeek(){
 
 /* ---------- rendu : mois ---------- */
 let moOffset=0;
-const ABR={R0:"Repos",H1:"Haut du corps",MX:"Ta muscu",E1:"Récup",E2:"Endu",E3:"Endu+sprints",E4:"Longue",E5:"Longue tempo",D1:"Durabilité",T1:"Tempo",S1:"Seuil",S2:"Seuil",V1:"PMA",V2:"PMA",V3:"PMA",A1:"Anaérobie",A2:"Anaérobie",SP2:"Sprints",P1:"Activation",P2:"Test",P3:"Test",C1:"Footing",C2:"Footing",C3:"Longue CAP",C4:"Longue AM",C5:"Seuil CAP",C6:"Seuil CAP",C7:"VMA",C8:"VMA",C9:"Allure 10k",C10:"Allure semi",C11:"Côtes",C12:"Fartlek",C13:"Test VMA",C14:"Test FC",M1:"Muscu adaptation",M2:"Muscu force",M3:"Muscu entretien",C15:"Longue semi",C16:"Course-marche"};
+const ABR={R0:"Repos",H1:"Haut du corps",MX:"Ta muscu",E1:"Récup",E2:"Endu",E3:"Endu+sprints",E4:"Longue",E5:"Longue tempo",D1:"Durabilité",T1:"Tempo",S1:"Seuil",S2:"Seuil",V1:"PMA",V2:"PMA",V3:"PMA",A1:"Anaérobie",A2:"Anaérobie",SP2:"Sprints",P1:"Activation",P2:"Test",P3:"Test",C1:"Footing",C2:"Footing",C3:"Longue CAP",C4:"Longue AM",C5:"Seuil CAP",C6:"Seuil CAP",C7:"VMA",C8:"VMA",C9:"Allure 10k",C10:"Allure semi",C11:"Côtes",C12:"Fartlek",C13:"Test VMA",C14:"Test FC",M1:"Muscu adaptation",M2:"Muscu force",M3:"Muscu entretien",C15:"Longue semi",C16:"Course-marche"}; RX.forEach(([id,,t])=>ABR[id]={seuil:"Seuil CAP",a5:"Allure 5k",a10:"Allure 10k",a21:"Allure semi",a42:"Allure mara.",l21:"Longue semi",cote:"Côtes",rappel:"Footing",test:"Test 10 km"}[t]||"VMA");
 function renderMonth(){
   const t=parse(TODAY), first=new Date(t.getFullYear(),t.getMonth()+moOffset,1), ym=iso(first).slice(0,7);
   const last=iso(new Date(first.getFullYear(),first.getMonth()+1,0));
@@ -2767,20 +2805,19 @@ function renderLib(){
   const ls=document.getElementById("libSport"); ls.style.display=both?"":"none";
   ls.innerHTML=both?[["velo","Cyclisme"],["course","Course à pied"]].map(([k,l])=>`<button role="tab" type="button" data-ls="${k}" aria-selected="${libSport===k}">${l}</button>`).join(""):"";
   ls.querySelectorAll("[data-ls]").forEach(b=>b.onclick=()=>{libSport=b.dataset.ls;libCat="all";renderLib();});
-  const mpL=libSport==="course"&&mpOn()?Object.keys(MP_DAYS).map(d=>LIB["MP"+d.replace(/-/g,"")]).filter(Boolean):[], mpDate=x=>parse(x.id.slice(2,6)+"-"+x.id.slice(6,8)+"-"+x.id.slice(8,10)).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"});
-  const cats=["all",...(mpL.length?["mp"]:[]),...(libSport==="course"?RC:[...VC,"test"]),"muscu"];
+  const cats=["all",...(libSport==="course"?RC:[...VC,"test"]),"muscu"];
   if(!cats.includes(libCat)) libCat="all";
-  document.getElementById("libFilter").innerHTML=cats.map(c=>`<button type="button" data-c="${c}" aria-pressed="${libCat===c}">${c==="all"?"Toutes":c==="mp"?"Plan de Roi":CATL[c]}</button>`).join("");
+  document.getElementById("libFilter").innerHTML=cats.map(c=>`<button type="button" data-c="${c}" aria-pressed="${libCat===c}">${c==="all"?"Toutes":CATL[c]}</button>`).join("");
   document.querySelectorAll("#libFilter button").forEach(b=>b.onclick=()=>{libCat=b.dataset.c;renderLib();});
-  const list=mpL.filter(s=>libCat==="all"||libCat==="mp"||s.cat===libCat).concat(Object.values(LIB)).filter(s=>s.mp||s.sport!=="repos"&&(s.sport==="muscu"||s.sport===libSport)&&(libCat==="all"||s.cat===libCat||(libCat==="endurance"&&s.cat==="recup")||(libCat==="test"&&s.cat==="course_prep")));
-  document.getElementById("libGrid").innerHTML=list.map(s=>`<div class="card libcard"><div class="lhead"><h3>${sicoH(s.id)}${esc(s.nom)}</h3><span class="ltags">${s.key?'<span class="tag key">clé</span>':""}<span class="tag">${s.mp?esc(mpDate(s)):CATL[s.cat]}</span></span></div>
-    <p class="small lobj">${s.mp?"<b>"+esc(s.mp.txt)+"</b><br>":""}${esc(s.obj)}</p>
+  const list=Object.values(LIB).filter(s=>s.sport!=="repos"&&(s.sport==="muscu"||s.sport===libSport)&&(libCat==="all"||s.cat===libCat||(libCat==="endurance"&&s.cat==="recup")||(libCat==="test"&&s.cat==="course_prep")));
+  document.getElementById("libGrid").innerHTML=list.map(s=>`<div class="card libcard"><div class="lhead"><h3>${sicoH(s.id)}${esc(s.nom)}</h3><span class="ltags">${s.key?'<span class="tag key">clé</span>':""}<span class="tag">${CATL[s.cat]}</span></span></div>
+    <p class="small lobj">${esc(s.obj)}</p>
     ${["velo","course"].includes(s.sport)?svgMini(s.id,"courte"):""}
-    <div class="lmeta small">${s.mp?`<span><i>durée</i>${fmtMin(s.dS)}</span>`:`<span><i>courte</i>${fmtMin(s.dS)}</span><span><i>longue</i>${fmtMin(s.dL)}</span><span><i>phases</i>${s.phases.map(p=>PHL[p]).join(", ")}</span>`}</div>
+    <div class="lmeta small">${s.rx?`<span><i>durée</i>${fmtMin(s.dS)}</span>`:`<span><i>courte</i>${fmtMin(s.dS)}</span><span><i>longue</i>${fmtMin(s.dL)}</span><span><i>phases</i>${s.phases.map(p=>PHL[p]).join(", ")}</span>`}</div>
     <details class="small"><summary>Détails de la séance</summary><dl class="kv small"><dt>Intensité</dt><dd>${esc(s.int)}</dd>
-    ${s.mp?`<dt>Contenu</dt><dd>${esc(s.court)}</dd>`:`<dt>Courte</dt><dd>${esc(s.court)}</dd><dt>Longue</dt><dd>${esc(s.long)}</dd>`}
+    ${s.rx?`<dt>Contenu</dt><dd>${esc(s.court)}</dd>`:`<dt>Courte</dt><dd>${esc(s.court)}</dd><dt>Longue</dt><dd>${esc(s.long)}</dd>`}
     <dt>Compteur</dt><dd class="muted">${esc(stepsText(lapOpen(wkSteps(s.id,"courte"))||[],s.sport))}</dd></dl></details>
-    <div class="row lact"><button class="btn ghost small" type="button" data-wk="${s.id}" data-var="courte">${s.mp?"Fichier .fit":".fit courte"}</button>${s.mp?"":`<button class="btn ghost small" type="button" data-wk="${s.id}" data-var="longue">.fit longue</button>`}<span class="small muted" id="wkmsg_${s.id}"></span></div></div>`).join("");
+    <div class="row lact"><button class="btn ghost small" type="button" data-wk="${s.id}" data-var="courte">${s.rx?"Fichier .fit":".fit courte"}</button>${s.rx?"":`<button class="btn ghost small" type="button" data-wk="${s.id}" data-var="longue">.fit longue</button>`}<span class="small muted" id="wkmsg_${s.id}"></span></div></div>`).join("");
   document.querySelectorAll("[data-wk]").forEach(b=>b.onclick=()=>offerZip([workoutFile(b.dataset.wk,b.dataset.var,null,"")],slug(LIB[b.dataset.wk].nom)+"_"+b.dataset.var+".zip","wkmsg_"+b.dataset.wk));
 }
 
@@ -2919,8 +2956,8 @@ function svgLines(series){
 let anSel=null;
 function renderSuivi(){
   const sel=document.getElementById("lg_sess");
-  const selK=sportProfile()+(mpOn()?"|mp":""); if(!sel.options.length||sel.dataset.p!==selK){sel.dataset.p=selK;const og=(lab,f)=>{const o=Object.values(LIB).filter(f).map(s=>`<option value="${s.id}">${esc(s.nom)}</option>`).join(""); return o?`<optgroup label="${lab}">${o}</optgroup>`:"";};
-    sel.innerHTML=`<option value="RACE">Course (compétition)</option>`+mpOpts()+og("Autres sports",s=>s.sport==="autre")+og("Vélo",s=>s.sport==="velo"&&sportProfile()!=="course")+og("Course à pied",s=>s.sport==="course")+og("Musculation",s=>s.sport==="muscu");}
+  const selK=sportProfile(); if(!sel.options.length||sel.dataset.p!==selK){sel.dataset.p=selK;const og=(lab,f)=>{const o=Object.values(LIB).filter(f).map(s=>`<option value="${s.id}">${esc(s.nom)}</option>`).join(""); return o?`<optgroup label="${lab}">${o}</optgroup>`:"";};
+    sel.innerHTML=`<option value="RACE">Course (compétition)</option>`+og("Autres sports",s=>s.sport==="autre")+og("Vélo",s=>s.sport==="velo"&&sportProfile()!=="course")+og("Course à pied",s=>s.sport==="course")+og("Musculation",s=>s.sport==="muscu");}
   if(!document.getElementById("lg_date").value) document.getElementById("lg_date").value=TODAY;
   const A=computeAlerts();
   document.getElementById("alerts").innerHTML=A.length?A.map(a=>`<div class="alert ${a[0]}"><b>${esc(a[1])}</b>${esc(a[2])}</div>`).join(""):`<div class="alert good"><b>Aucune alerte</b>Rien d’anormal dans les données enregistrées.</div>`;
@@ -3392,7 +3429,7 @@ async function dataImport(f){ const m=document.getElementById("dataMsg");
   }catch(e){ m.textContent="Ce fichier n’est pas une copie de données Écoute le Coach."; } }
 setTimeout(()=>{ if(!(window.claude&&typeof window.claude.use==="function")) document.documentElement.classList.add("standalone"); },1500);
 // nouvelle version publiée : le navigateur garde la page en cache ~10 min ; on vérifie et on propose de recharger
-const BUILD="20261226095500";
+const BUILD="20261226101000";
 // nouvelle version : on lit le petit fichier version.json (quelques octets) au lieu de retélécharger toute la page.
 // À chaque publication, mettre la même valeur dans BUILD (ici) et dans version.json.
 let lastUpdCheck=0;
@@ -4673,7 +4710,7 @@ function altSuggest(mon,i,what){
     const nz=clone(); base.days.forEach(d=>{ if(!d.past) nz[d.date]=Object.assign({},nz[d.date]||{},{noGym:true}); }); Object.values(nz).forEach(q=>{ if(q.add) q.add=q.add.filter(x=>!isGym(x)); }); C.push({label:"Pas de muscu cette semaine",np:nz,always:true});
     base.days.forEach((d,j)=>{ if(j===i||d.past||d.main.id==="RACE"||d.main.id==="R0"||(j<6&&isK(base.days[j+1]))||isGym(d.main.id)||(d.extra||[]).some(isGym)||d.avail-(d.dur||0)<(LIB[d0.gym].dS||40)) return; const n2=clone(); n2[d0.date]=Object.assign({},p0,{noGym:true}); const q=Object.assign({},n2[d.date]||{}); q.add=[...(q.add||[]),d0.gym]; n2[d.date]=q; C.push({label:"Déplacer la muscu au "+DAYS[j].toLowerCase(),np:n2}); });
   } else {
-    Object.values(LIB).filter(x=>x.id!==cur&&x.sport!=="repos"&&(x.phases||PHASES).includes(ph)&&x.cat!=="test"&&x.id!=="P1").concat(cur!=="R0"?[LIB.R0]:[]).forEach(x=>{
+    Object.values(LIB).filter(x=>x.id!==cur&&!x.rx&&x.sport!=="repos"&&(x.phases||PHASES).includes(ph)&&x.cat!=="test"&&x.id!=="P1").concat(cur!=="R0"?[LIB.R0]:[]).forEach(x=>{
       const np=clone(), q=Object.assign({},p0,{id:x.id}); delete q.dur; np[d0.date]=q; C.push({label:(x.id==="R0"?"Repos":x.nom)+" à la place",np,id:x.id}); });
     base.days.forEach((d,j)=>{ if(j===i||d.past||d.main.id==="RACE"||d.main.id===cur) return; const np=clone(); np[d0.date]=pinFromDay(d); np[d.date]=pinFromDay(d0); C.push({label:"Échanger avec "+DAYS[j].toLowerCase()+" ("+((LIB[d.main.id]||{}).nom||"")+")",np,swap:j}); });
   }
@@ -4781,7 +4818,7 @@ function weekReport(mon){
     let st;
     if(pl==="R0") st=done.length?["","Séance en plus sur un jour de repos"]:(past||today?["good","Repos respecté"]:["", "À venir"]);
     else if(!done.length) st=past?["bad",gymDone?"Manquée (muscu faite)":"Manquée"]:["","À venir"];
-    else if(done.some(s=>s.id===pl||s.planned===pl)) st=["good","Faite"];
+    else if(done.some(s=>s.id===pl||s.planned===pl||(LIB[s.id]&&LIB[pl]&&LIB[s.id].nom===LIB[pl].nom))) st=["good","Faite"];
     else { const pk=(LIB[pl]||{}).key||pl==="RACE", dk=done.some(isKeyLog); const pn=(LIB[pl]||{}).nom||pl; st=pk&&!dk?["","Autre séance faite à la place (prévu : "+pn+")"]:!pk&&dk?["warn","Séance dure à la place d’une facile (prévu : "+pn+")"]:["good","Faite (autre séance)"]; }
     const te=done.length&&pl!=="R0"&&pl!=="RACE"?teCheck(pl,done.find(x=>x.teA!=null||x.teAn!=null||x.benefit)||done[0]):null;
     if(d.gym&&!plG&&(past||today||gymDone)) st=[st[0],st[1]+(gymDone?" + muscu":past?", sans la muscu":"")];
@@ -4941,7 +4978,7 @@ function runSteps(id,L,D){
   const MAX=(sec,n)=>({n,d:sec,lo:null,hi:null,int:"active"});
   // durée d'un 1 000 m ou de 5 km à une allure donnée
   const tKm=(km,dist)=>{const k=runRaceKmh(km);return k?Math.round(dist/k*3600):Math.round(dist*240);};
-  { const mpo=arguments[3]||(LIB[id]&&LIB[id].mp); if(mpo) return mpSteps(mpo,{E,WU,CD,TR,Q,SP,MAX,m,tKm}); }
+  { const mpo=arguments[3]||(LIB[id]&&LIB[id].mp); if(mpo) return mpSteps(mpo,{E,WU,CD,TR,Q,SP,MAX,m,tKm}); const rx=LIB[id]&&LIB[id].rx; if(rx) return rxSteps(rx[0],rx[1],{E,WU,CD,TR,Q,SP,MAX,tKm}); }
   switch(id){
     case "C3": return [E(D,"Sortie longue")];
     case "C4": { if(!L) return [E(30),{rep:2,steps:[SP(m(20),42.195,"20 min allure marathon"),E(5,"Facile","rest")]},CD(10)]; const bl=tKm(42.195,5)/60+6, Dm=D||150, n=Math.max(2,Math.min(3,Math.floor((Dm-40-10)/bl))), w=Math.max(20,Math.min(40,Dm-10-n*bl));
@@ -5109,7 +5146,7 @@ function contentText(id,v,dur){ const L=LIB[id]; if(!L) return ""; if(L.mp) retu
   const t=sec=>{ sec=Math.round(sec); if(sec<60) return sec+" s"; const m=Math.floor(sec/60), r=sec%60; return r>=10&&sec<600?m+" min "+String(r).padStart(2,"0"):fmtMin(sec>=3600?Math.round(sec/300)*5:Math.round(sec/60)); };
   const low=x=>{ x=String(x||""); return /^[A-ZÉ][a-zéèêëàâçôîïûù]/.test(x)?x.charAt(0).toLowerCase()+x.slice(1):x; };
   const f=x=>{ if(x.rep) return x.rep===1?x.steps.filter((s,i)=>!(i===x.steps.length-1&&s.int==="rest")).map(f).join(", "):x.rep+" × ("+x.steps.map(f).join(", ")+")"; if(x.d==null) return low(x.n);
-    if(/^\d+ ?(min|s)$/.test(String(x.n||"").trim())) return t(x.d)+(x.lo!=null?(x.lo>=85?" à "+x.lo+"-"+x.hi+(L.sport==="course"?" % VMA":" % FTP"):" facile"):"");
+    if(/^\d+ ?(min|s)$/.test(String(x.n||"").trim())) return t(x.d)+(x.lo!=null?(x.lo>=85?" à "+(L.sport==="course"&&x.v?Math.round(x.v[0])+"-"+Math.round(x.v[1])+" % VMA":x.lo+"-"+x.hi+" % FTP"):" facile"):"");
     const n=low(low(x.n).replace(/^(\d+) (min|s) /,"").replace(/ \d+ min( \d+)?(?=$| )| \d+ s(?=$| )/g,"").replace(/ {2,}/g," ").trim());
     return /^\d/.test(n)&&/\d ?k?m\b/.test(n)?n+" ("+t(x.d)+")":t(x.d)+" "+n; };
   return st.map(f).join(", ")+"."; }
