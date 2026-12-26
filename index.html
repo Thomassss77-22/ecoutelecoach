@@ -1233,10 +1233,14 @@ function mpLib(){
     return ef; };
   const T=o=>{ const st=runSteps("__mp",false,0,o); return st?Math.max(20,Math.ceil(sumSteps(st)/300-.05)*5):45; };
   Object.entries(MP_DAYS).forEach(([date,o])=>{ if(o.ref||o.rest) return; const id="MP"+date.replace(/-/g,"");
-    const e={id,mp:o,nom:NOM[o.t]||"Séance",cat:CAT[o.t]||"course",sport:"course",key:["vma","km","seuil","seuilkm","as","test10","semi"].includes(o.t),phases:[],
+    const e={id,mp:o,nom:(NOM[o.t]||"Séance")+(o.n?" "+o.n+" × "+(o.min?o.min+" min":o.dist+" m"):""),cat:CAT[o.t]||"course",sport:"course",key:["vma","km","seuil","seuilkm","as","test10","semi"].includes(o.t),phases:[],
       obj:"Plan de Roi pour le semi-marathon du 7 février 2027.",int:INT(o),court:o.txt+".",long:o.txt+".",dS:0,dL:0};
     Object.defineProperty(LIB,id,{value:e,enumerable:false,configurable:true,writable:true});
     try{ e.dS=e.dL=T(o); }catch(err){ e.dS=e.dL=45; } }); }
+// séances du plan imposé dans les listes « type de séance » (elles ne sont pas dans la bibliothèque) ; cur = type déjà choisi, à garder visible
+function mpOpts(cur){ const ids=Object.keys(MP_DAYS).map(d=>"MP"+d.replace(/-/g,"")).filter(id=>LIB[id]&&(mpOn()||id===cur)); if(!ids.length) return "";
+  return `<optgroup label="Plan de Roi (semi du 7 février)">${ids.map(id=>{ const d=id.slice(2,6)+"-"+id.slice(6,8)+"-"+id.slice(8,10);
+    return `<option value="${id}"${id===cur?" selected":""}>${esc(parse(d).toLocaleDateString("fr-FR",{day:"numeric",month:"short"})+" : "+LIB[id].mp.txt)}</option>`; }).join("")}</optgroup>`; }
 // étapes .fit d'une séance du plan (outils de runSteps)
 function mpSteps(o,h){ const V=(runProf().vma)||15, p=k=>k/V*100;
   Object.assign(h,{tD:(m,pct)=>Math.round(m/(V*pct/100/3.6)),
@@ -2914,8 +2918,8 @@ function svgLines(series){
 let anSel=null;
 function renderSuivi(){
   const sel=document.getElementById("lg_sess");
-  if(!sel.options.length||sel.dataset.p!==sportProfile()){sel.dataset.p=sportProfile();const og=(lab,f)=>{const o=Object.values(LIB).filter(f).map(s=>`<option value="${s.id}">${esc(s.nom)}</option>`).join(""); return o?`<optgroup label="${lab}">${o}</optgroup>`:"";};
-    sel.innerHTML=`<option value="RACE">Course (compétition)</option>`+og("Autres sports",s=>s.sport==="autre")+og("Vélo",s=>s.sport==="velo"&&sportProfile()!=="course")+og("Course à pied",s=>s.sport==="course")+og("Musculation",s=>s.sport==="muscu");}
+  const selK=sportProfile()+(mpOn()?"|mp":""); if(!sel.options.length||sel.dataset.p!==selK){sel.dataset.p=selK;const og=(lab,f)=>{const o=Object.values(LIB).filter(f).map(s=>`<option value="${s.id}">${esc(s.nom)}</option>`).join(""); return o?`<optgroup label="${lab}">${o}</optgroup>`:"";};
+    sel.innerHTML=`<option value="RACE">Course (compétition)</option>`+mpOpts()+og("Autres sports",s=>s.sport==="autre")+og("Vélo",s=>s.sport==="velo"&&sportProfile()!=="course")+og("Course à pied",s=>s.sport==="course")+og("Musculation",s=>s.sport==="muscu");}
   if(!document.getElementById("lg_date").value) document.getElementById("lg_date").value=TODAY;
   const A=computeAlerts();
   document.getElementById("alerts").innerHTML=A.length?A.map(a=>`<div class="alert ${a[0]}"><b>${esc(a[1])}</b>${esc(a[2])}</div>`).join(""):`<div class="alert good"><b>Aucune alerte</b>Rien d’anormal dans les données enregistrées.</div>`;
@@ -3387,7 +3391,7 @@ async function dataImport(f){ const m=document.getElementById("dataMsg");
   }catch(e){ m.textContent="Ce fichier n’est pas une copie de données Écoute le Coach."; } }
 setTimeout(()=>{ if(!(window.claude&&typeof window.claude.use==="function")) document.documentElement.classList.add("standalone"); },1500);
 // nouvelle version publiée : le navigateur garde la page en cache ~10 min ; on vérifie et on propose de recharger
-const BUILD="20261218131648";
+const BUILD="20261226094500";
 // nouvelle version : on lit le petit fichier version.json (quelques octets) au lieu de retélécharger toute la page.
 // À chaque publication, mettre la même valeur dans BUILD (ici) et dans version.json.
 let lastUpdCheck=0;
@@ -4241,7 +4245,7 @@ function reviewHTML(sx){
   // synthèse rédigée
   const zz=an.zp?[an.zp[0]+an.zp[1],an.zp[2]+an.zp[3],an.zp.slice(4).reduce((a,b)=>a+b,0)]:(an.zh||sx.hz)?(()=>{const z=an.zh||sx.hz;return [z[0]+z[1],z[2],z[3]+z[4]];})():null, zt=zz?zz.reduce((a,b)=>a+b,0)||1:1;
   const ivH=!sx.idOv&&!an.set&&!["E3","E5","D1"].includes(id)?lapIntervals(an):null, easy=["E1","E2","E4"].includes(id)&&!ivH, parts=[];
-  const si=S.sessions.indexOf(sx), sp=sessSport(sx), typeSel=si>=0&&sx.an?`<label class="small" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Type de séance<select data-sesstype="${si}" style="width:auto"><option value="">Détection automatique${sx.idOv?"":" ("+esc((LIB[id]||{}).nom||id)+")"}</option>${Object.values(LIB).filter(x=>x.sport===(sp==="course"?"course":"velo")).map(x=>`<option value="${x.id}"${sx.idOv===x.id?" selected":""}>${esc(x.nom)}</option>`).join("")}</select></label>`:"";
+  const si=S.sessions.indexOf(sx), sp=sessSport(sx), typeSel=si>=0&&sx.an?`<label class="small" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Type de séance<select data-sesstype="${si}" style="width:auto"><option value="">Détection automatique${sx.idOv?"":" ("+esc((LIB[id]||{}).nom||id)+")"}</option>${sp==="course"?mpOpts(sx.idOv):""}${Object.values(LIB).filter(x=>x.sport===(sp==="course"?"course":"velo")).map(x=>`<option value="${x.id}"${sx.idOv===x.id?" selected":""}>${esc(x.nom)}</option>`).join("")}</select></label>`:"";
   parts.push(`${ivH?"Séance d’intervalles ("+ivH.n+" × "+(fmtMin(Math.round(ivH.d/60))||ivH.d+" s")+")":L.nom||"Sortie"} de ${fmtMin(+sx.dur||0)}${sm.km||sx.km?", "+fx(sm.km||sx.km,1)+" km":""}${sx.gainSum||sm.gain?" et "+(sx.gainSum||sm.gain)+" m de dénivelé":""}.`);
   if(zz) parts.push(`${Math.round(zz[0]/zt*100)} % du temps en Z1-Z2, ${Math.round(zz[1]/zt*100)} % en tempo et ${Math.round(zz[2]/zt*100)} % au-dessus${easy?(zz[0]/zt>=.8?" : intensité bien tenue pour une sortie facile.":" : trop d’intensité pour une sortie facile."):"."}`);
   if(R.score!=null&&L.key) parts.push(R.score>=80?"Séance clé réussie.":R.score>=55?"Séance clé partiellement réussie.":"Séance clé ratée ou très incomplète.");
