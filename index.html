@@ -2767,19 +2767,20 @@ function renderLib(){
   const ls=document.getElementById("libSport"); ls.style.display=both?"":"none";
   ls.innerHTML=both?[["velo","Cyclisme"],["course","Course à pied"]].map(([k,l])=>`<button role="tab" type="button" data-ls="${k}" aria-selected="${libSport===k}">${l}</button>`).join(""):"";
   ls.querySelectorAll("[data-ls]").forEach(b=>b.onclick=()=>{libSport=b.dataset.ls;libCat="all";renderLib();});
-  const cats=["all",...(libSport==="course"?RC:[...VC,"test"]),"muscu"];
+  const mpL=libSport==="course"&&mpOn()?Object.keys(MP_DAYS).map(d=>LIB["MP"+d.replace(/-/g,"")]).filter(Boolean):[], mpDate=x=>parse(x.id.slice(2,6)+"-"+x.id.slice(6,8)+"-"+x.id.slice(8,10)).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"});
+  const cats=["all",...(mpL.length?["mp"]:[]),...(libSport==="course"?RC:[...VC,"test"]),"muscu"];
   if(!cats.includes(libCat)) libCat="all";
-  document.getElementById("libFilter").innerHTML=cats.map(c=>`<button type="button" data-c="${c}" aria-pressed="${libCat===c}">${c==="all"?"Toutes":CATL[c]}</button>`).join("");
+  document.getElementById("libFilter").innerHTML=cats.map(c=>`<button type="button" data-c="${c}" aria-pressed="${libCat===c}">${c==="all"?"Toutes":c==="mp"?"Plan de Roi":CATL[c]}</button>`).join("");
   document.querySelectorAll("#libFilter button").forEach(b=>b.onclick=()=>{libCat=b.dataset.c;renderLib();});
-  const list=Object.values(LIB).filter(s=>s.sport!=="repos"&&(s.sport==="muscu"||s.sport===libSport)&&(libCat==="all"||s.cat===libCat||(libCat==="endurance"&&s.cat==="recup")||(libCat==="test"&&s.cat==="course_prep")));
-  document.getElementById("libGrid").innerHTML=list.map(s=>`<div class="card libcard"><div class="lhead"><h3>${sicoH(s.id)}${esc(s.nom)}</h3><span class="ltags">${s.key?'<span class="tag key">clé</span>':""}<span class="tag">${CATL[s.cat]}</span></span></div>
-    <p class="small lobj">${esc(s.obj)}</p>
+  const list=mpL.filter(s=>libCat==="all"||libCat==="mp"||s.cat===libCat).concat(Object.values(LIB)).filter(s=>s.mp||s.sport!=="repos"&&(s.sport==="muscu"||s.sport===libSport)&&(libCat==="all"||s.cat===libCat||(libCat==="endurance"&&s.cat==="recup")||(libCat==="test"&&s.cat==="course_prep")));
+  document.getElementById("libGrid").innerHTML=list.map(s=>`<div class="card libcard"><div class="lhead"><h3>${sicoH(s.id)}${esc(s.nom)}</h3><span class="ltags">${s.key?'<span class="tag key">clé</span>':""}<span class="tag">${s.mp?esc(mpDate(s)):CATL[s.cat]}</span></span></div>
+    <p class="small lobj">${s.mp?"<b>"+esc(s.mp.txt)+"</b><br>":""}${esc(s.obj)}</p>
     ${["velo","course"].includes(s.sport)?svgMini(s.id,"courte"):""}
-    <div class="lmeta small"><span><i>courte</i>${fmtMin(s.dS)}</span><span><i>longue</i>${fmtMin(s.dL)}</span><span><i>phases</i>${s.phases.map(p=>PHL[p]).join(", ")}</span></div>
+    <div class="lmeta small">${s.mp?`<span><i>durée</i>${fmtMin(s.dS)}</span>`:`<span><i>courte</i>${fmtMin(s.dS)}</span><span><i>longue</i>${fmtMin(s.dL)}</span><span><i>phases</i>${s.phases.map(p=>PHL[p]).join(", ")}</span>`}</div>
     <details class="small"><summary>Détails de la séance</summary><dl class="kv small"><dt>Intensité</dt><dd>${esc(s.int)}</dd>
-    <dt>Courte</dt><dd>${esc(s.court)}</dd><dt>Longue</dt><dd>${esc(s.long)}</dd>
+    ${s.mp?`<dt>Contenu</dt><dd>${esc(s.court)}</dd>`:`<dt>Courte</dt><dd>${esc(s.court)}</dd><dt>Longue</dt><dd>${esc(s.long)}</dd>`}
     <dt>Compteur</dt><dd class="muted">${esc(stepsText(lapOpen(wkSteps(s.id,"courte"))||[],s.sport))}</dd></dl></details>
-    <div class="row lact"><button class="btn ghost small" type="button" data-wk="${s.id}" data-var="courte">.fit courte</button><button class="btn ghost small" type="button" data-wk="${s.id}" data-var="longue">.fit longue</button><span class="small muted" id="wkmsg_${s.id}"></span></div></div>`).join("");
+    <div class="row lact"><button class="btn ghost small" type="button" data-wk="${s.id}" data-var="courte">${s.mp?"Fichier .fit":".fit courte"}</button>${s.mp?"":`<button class="btn ghost small" type="button" data-wk="${s.id}" data-var="longue">.fit longue</button>`}<span class="small muted" id="wkmsg_${s.id}"></span></div></div>`).join("");
   document.querySelectorAll("[data-wk]").forEach(b=>b.onclick=()=>offerZip([workoutFile(b.dataset.wk,b.dataset.var,null,"")],slug(LIB[b.dataset.wk].nom)+"_"+b.dataset.var+".zip","wkmsg_"+b.dataset.wk));
 }
 
@@ -3391,7 +3392,7 @@ async function dataImport(f){ const m=document.getElementById("dataMsg");
   }catch(e){ m.textContent="Ce fichier n’est pas une copie de données Écoute le Coach."; } }
 setTimeout(()=>{ if(!(window.claude&&typeof window.claude.use==="function")) document.documentElement.classList.add("standalone"); },1500);
 // nouvelle version publiée : le navigateur garde la page en cache ~10 min ; on vérifie et on propose de recharger
-const BUILD="20261226094500";
+const BUILD="20261226095500";
 // nouvelle version : on lit le petit fichier version.json (quelques octets) au lieu de retélécharger toute la page.
 // À chaque publication, mettre la même valeur dans BUILD (ici) et dans version.json.
 let lastUpdCheck=0;
