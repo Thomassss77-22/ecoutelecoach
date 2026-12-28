@@ -3429,7 +3429,7 @@ async function dataImport(f){ const m=document.getElementById("dataMsg");
   }catch(e){ m.textContent="Ce fichier n’est pas une copie de données Écoute le Coach."; } }
 setTimeout(()=>{ if(!(window.claude&&typeof window.claude.use==="function")) document.documentElement.classList.add("standalone"); },1500);
 // nouvelle version publiée : le navigateur garde la page en cache ~10 min ; on vérifie et on propose de recharger
-const BUILD="20261226101000";
+const BUILD="20261228101000";
 // nouvelle version : on lit le petit fichier version.json (quelques octets) au lieu de retélécharger toute la page.
 // À chaque publication, mettre la même valeur dans BUILD (ici) et dans version.json.
 let lastUpdCheck=0;
@@ -7908,7 +7908,7 @@ const G=[
 if(typeof VIEWS!=="undefined"&&!VIEWS.includes("entrainement")) VIEWS.push("entrainement");
 const last={}; let cur="aujourdhui";
 const isMoi=()=>cur==="communaute"&&window.v7&&window.v7.tab()==="moi"&&!window.v7.viewed();
-const grpOf=v=>v==="communaute"&&isMoi()?G[4]:G.find(g=>g.v.some(x=>x[0]===v))||G[0];
+const grpOf=v=>v==="communaute"&&isMoi()?G.find(g=>g.k==="vous"):G.find(g=>g.v.some(x=>x[0]===v))||G[0];
 const go=v=>{ if(v==="moi"){ window.v7&&window.v7.setTab("moi"); location.hash="communaute"; show("communaute"); return; }
   if(v==="communaute"&&window.v7&&window.v7.tab()==="moi") window.v7.setTab("fil");
   location.hash=v; show(v); };
